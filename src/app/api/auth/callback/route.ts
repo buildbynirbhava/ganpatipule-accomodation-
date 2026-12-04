@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { createServerClient, type CookieOptions } from '@supabase/ssr';
+import { cookies } from 'next/headers';
+import { getPublicSupabaseEnv } from '@/lib/supabase/config';
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -7,12 +9,40 @@ export async function GET(request: Request) {
   const next = searchParams.get('next') ?? '/admin/dashboard';
   const safeNext = next.startsWith('/') ? next : '/admin/dashboard';
 
-  if (code) {
+  const env = getPublicSupabaseEnv();
+  if (code && env) {
     try {
-      const supabase = await createSupabaseServerClient();
+      const cookieStore = await cookies();
+      const pendingCookies: Array<{
+        name: string;
+        value: string;
+        options: CookieOptions;
+      }> = [];
+
+      const supabase = createServerClient(env.url, env.anonKey, {
+        cookies: {
+          getAll() {
+            return cookieStore.getAll();
+          },
+          setAll(
+            cookiesToSet: Array<{
+              name: string;
+              value: string;
+              options: CookieOptions;
+            }>
+          ) {
+            pendingCookies.push(...cookiesToSet);
+          },
+        },
+      });
+
       const { error } = await supabase.auth.exchangeCodeForSession(code);
       if (!error) {
-        return NextResponse.redirect(`${origin}${safeNext}`);
+        const redirectRes = NextResponse.redirect(`${origin}${safeNext}`);
+        for (const c of pendingCookies) {
+          redirectRes.cookies.set(c.name, c.value, c.options);
+        }
+        return redirectRes;
       }
     } catch {
       // Fall through to login error redirect

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { createServerClient, type CookieOptions } from '@supabase/ssr';
+import { cookies } from 'next/headers';
+import { getPublicSupabaseEnv } from '@/lib/supabase/config';
 import { getSupabaseServiceClient } from '@/lib/supabase/admin';
 import { adminLoginSchema } from '@/schemas/validation';
 import { handleApiError } from '@/lib/utils/apiResponse';
@@ -15,7 +17,27 @@ export async function POST(request: Request) {
       );
     }
 
-    const supabase = await createSupabaseServerClient();
+    const env = getPublicSupabaseEnv();
+    if (!env) {
+      throw new Error('MISSING_SUPABASE_ENV: NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY is missing.');
+    }
+
+    const cookieStore = await cookies();
+    const pendingCookies: Array<{ name: string; value: string; options: CookieOptions }> = [];
+
+    const supabase = createServerClient(env.url, env.anonKey, {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll();
+        },
+        setAll(
+          cookiesToSet: Array<{ name: string; value: string; options: CookieOptions }>
+        ) {
+          pendingCookies.push(...cookiesToSet);
+        },
+      },
+    });
+
     const { data, error } = await supabase.auth.signInWithPassword({
       email: parsed.data.email,
       password: parsed.data.password,
@@ -44,7 +66,7 @@ export async function POST(request: Request) {
       );
     }
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       ok: true,
       admin: {
         userId: profile.user_id,
@@ -52,6 +74,12 @@ export async function POST(request: Request) {
         role: profile.role,
       },
     });
+
+    for (const c of pendingCookies) {
+      response.cookies.set(c.name, c.value, c.options);
+    }
+
+    return response;
   } catch (err) {
     return handleApiError(err);
   }

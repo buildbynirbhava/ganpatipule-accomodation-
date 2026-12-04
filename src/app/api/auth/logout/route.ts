@@ -1,12 +1,39 @@
 import { NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { createServerClient, type CookieOptions } from '@supabase/ssr';
+import { cookies } from 'next/headers';
+import { getPublicSupabaseEnv } from '@/lib/supabase/config';
 import { handleApiError } from '@/lib/utils/apiResponse';
 
 export async function POST() {
   try {
-    const supabase = await createSupabaseServerClient();
+    const env = getPublicSupabaseEnv();
+    if (!env) {
+      return NextResponse.json({ ok: true });
+    }
+
+    const cookieStore = await cookies();
+    const pendingCookies: Array<{ name: string; value: string; options: CookieOptions }> = [];
+
+    const supabase = createServerClient(env.url, env.anonKey, {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll();
+        },
+        setAll(
+          cookiesToSet: Array<{ name: string; value: string; options: CookieOptions }>
+        ) {
+          pendingCookies.push(...cookiesToSet);
+        },
+      },
+    });
+
     await supabase.auth.signOut();
-    return NextResponse.json({ ok: true });
+
+    const response = NextResponse.json({ ok: true });
+    for (const c of pendingCookies) {
+      response.cookies.set(c.name, c.value, c.options);
+    }
+    return response;
   } catch (err) {
     return handleApiError(err);
   }
