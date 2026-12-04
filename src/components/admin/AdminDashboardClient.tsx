@@ -1,7 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
 import { AdminZoneEditor } from './AdminZoneEditor';
 import { AdminOverviewGrid } from './AdminOverviewGrid';
 import { AdminTentDetail } from './AdminTentDetail';
@@ -15,7 +14,6 @@ interface AdminDashboardClientProps {
 export function AdminDashboardClient({
   initialSnapshot,
 }: AdminDashboardClientProps) {
-  const router = useRouter();
   const [snapshot, setSnapshot] = useState<AdminDashboardSnapshot>(initialSnapshot);
   const [subpanel, setSubpanel] = useState<'edit' | 'data' | 'detail'>('edit');
   const [detailZoneId, setDetailZoneId] = useState<string | null>(null);
@@ -24,7 +22,7 @@ export function AdminDashboardClient({
     try {
       const res = await fetch('/api/admin/overview', { cache: 'no-store' });
       if (res.status === 401) {
-        router.replace('/admin/login');
+        window.location.replace('/admin/login');
         return;
       }
       if (!res.ok) return;
@@ -33,7 +31,7 @@ export function AdminDashboardClient({
     } catch {
       // Transient network error
     }
-  }, [router]);
+  }, []);
 
   useRealtimeSync({
     channelName: 'admin-dashboard-live',
@@ -41,14 +39,24 @@ export function AdminDashboardClient({
     onSyncNeeded: refreshAdminSnapshot,
   });
 
-  async function handleLogout() {
+  // Prevent browser Back/Forward cache (bfcache) from restoring stale Admin UI without auth check
+  useEffect(() => {
+    const handlePageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        window.location.reload();
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
+
+  async function terminateAdminAndNavigate(targetUrl: string) {
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      await fetch('/api/auth/logout', { method: 'POST', keepalive: true });
     } catch {
-      // Ignore error
+      // Proceed even if network fails
     }
-    router.push('/admin/login');
-    router.refresh();
+    window.location.assign(targetUrl);
   }
 
   const detailZone = detailZoneId
@@ -76,21 +84,21 @@ export function AdminDashboardClient({
           <button
             type="button"
             className="admin-tab-btn"
-            onClick={() => router.push('/volunteer')}
+            onClick={() => terminateAdminAndNavigate('/volunteer')}
           >
             Open Volunteer Desks
           </button>
           <button
             type="button"
             className="admin-tab-btn"
-            onClick={() => router.push('/')}
+            onClick={() => terminateAdminAndNavigate('/')}
           >
             Go to Homepage
           </button>
           <button
             type="button"
             className="admin-tab-btn"
-            onClick={handleLogout}
+            onClick={() => terminateAdminAndNavigate('/admin/login')}
           >
             Sign Out
           </button>

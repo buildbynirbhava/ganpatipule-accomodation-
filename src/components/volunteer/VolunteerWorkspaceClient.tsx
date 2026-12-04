@@ -196,22 +196,20 @@ export function VolunteerWorkspaceClient({
 
   async function handleGoHomepage() {
     try {
-      await fetch('/api/workstations/leave', { method: 'POST' });
+      await fetch('/api/workstations/leave', { method: 'POST', keepalive: true });
     } catch {
       // Proceed to homepage even if network fails
     }
     router.push('/');
-    router.refresh();
   }
 
   async function handleSwitchDesk() {
     try {
-      await fetch('/api/workstations/leave', { method: 'POST' });
+      await fetch('/api/workstations/leave', { method: 'POST', keepalive: true });
     } catch {
       // Proceed to desk gate even if network fails
     }
     router.push('/volunteer');
-    router.refresh();
   }
 
   function handleAutoSelect() {
@@ -351,11 +349,33 @@ export function VolunteerWorkspaceClient({
       }
 
       const { allocation } = data;
+      const allocatedKeySet = new Set(selectedSlotKeys);
+      const targetZoneId = currentZone.id;
+
+      setSnapshot((prev) => ({
+        ...prev,
+        slotsByZone: {
+          ...prev.slotsByZone,
+          [targetZoneId]: (prev.slotsByZone[targetZoneId] ?? []).map((s) =>
+            allocatedKeySet.has(s.slotKey)
+              ? {
+                  ...s,
+                  status: 'occupied',
+                  changeTag: null,
+                  repName: trimmedName,
+                  repId: trimmedId,
+                  tag: category,
+                  allocatedAt: allocation.allocatedAt,
+                }
+              : s
+          ),
+        },
+      }));
+
       setSelectedSlotKeys([]);
       setRepName('');
       setRepId('');
       setAllocSheetOpen(false);
-      await refreshWorkspace();
 
       setConfirmedCta(true);
       if (ctaTimerRef.current) clearTimeout(ctaTimerRef.current);
@@ -377,6 +397,9 @@ export function VolunteerWorkspaceClient({
         bedLabels: allocation.slotLabels,
         timestamp: allocation.allocatedAt,
       });
+
+      // Reconcile full server snapshot in background without delaying confirmation modal
+      void refreshWorkspace();
     } catch {
       setAllocError('Network error while saving bed allocation.');
     } finally {
@@ -413,10 +436,33 @@ export function VolunteerWorkspaceClient({
         return;
       }
 
+      const releasedKey = pendingReleaseSlot.slotKey;
+      const targetZoneId = currentZone.id;
+
+      setSnapshot((prev) => ({
+        ...prev,
+        slotsByZone: {
+          ...prev.slotsByZone,
+          [targetZoneId]: (prev.slotsByZone[targetZoneId] ?? []).map((s) =>
+            s.slotKey === releasedKey
+              ? {
+                  ...s,
+                  status: 'available',
+                  changeTag: reason,
+                  repName: '',
+                  repId: '',
+                  tag: '',
+                  allocatedAt: '',
+                }
+              : s
+          ),
+        },
+      }));
+
       setPendingReleaseSlot(null);
       setSearchQuery('');
       setFilterMode('all');
-      await refreshWorkspace();
+      void refreshWorkspace();
     } catch {
       setReleaseError('Network error while releasing bed.');
     } finally {

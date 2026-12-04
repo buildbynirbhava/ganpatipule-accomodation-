@@ -49,7 +49,23 @@ export interface RawAssignmentWithGroupRow {
   } | null;
 }
 
+export interface CampSnapshotBundle {
+  camp: ActiveCampRow;
+  zones: ZoneRecord[];
+  slots: RawSlotRow[];
+  statuses: RawSlotStatusRow[];
+  assignments: RawAssignmentWithGroupRow[];
+  mapPositions: Record<string, MapPositionRecord>;
+  deskPresence: Record<DeskId, DeskPresenceInfo>;
+}
+
+let cachedActiveCamp: { row: ActiveCampRow; expiresAt: number } | null = null;
+
 export async function getActiveCamp(): Promise<ActiveCampRow> {
+  if (cachedActiveCamp && cachedActiveCamp.expiresAt > Date.now()) {
+    return cachedActiveCamp.row;
+  }
+
   const db = getSupabaseServiceClient();
   const { data, error } = await db
     .from('camps')
@@ -63,9 +79,12 @@ export async function getActiveCamp(): Promise<ActiveCampRow> {
     throw new Error(error.message);
   }
   if (!data) {
-    throw new Error('NO_ACTIVE_CAMP: No active camp record found in public.camps. Run seed migration 003_seed_camp_structure.sql.');
+    throw new Error(
+      'NO_ACTIVE_CAMP: No active camp record found in public.camps. Run seed migration 003_seed_camp_structure.sql.'
+    );
   }
 
+  cachedActiveCamp = { row: data, expiresAt: Date.now() + 60_000 };
   return data;
 }
 
@@ -199,49 +218,15 @@ export async function getMapPositions(campId: string): Promise<Record<string, Ma
   return map;
 }
 
-export async function getDeskPresenceMap(
-  campId: string,
+function formatDeskPresenceRows(
+  rows: Array<{
+    desk_id: string;
+    active_workstation_id: string | null;
+    active_device_name: string | null;
+    started_at: string | null;
+  }>,
   currentWorkstationId?: string | null
-): Promise<Record<DeskId, DeskPresenceInfo>> {
-  const db = getSupabaseServiceClient();
-
-  // Clean up expired active sessions so presence stays truthful
-  const nowIso = new Date().toISOString();
-  const { data: expiredSessions } = await db
-    .from('desk_sessions')
-    .select('id, desk_id, workstation_id')
-    .eq('camp_id', campId)
-    .eq('status', 'active')
-    .lte('expires_at', nowIso);
-
-  if (expiredSessions && expiredSessions.length > 0) {
-    const expiredIds = expiredSessions.map((s) => s.id);
-    await db
-      .from('desk_sessions')
-      .update({ status: 'expired' })
-      .in('id', expiredIds);
-
-    for (const s of expiredSessions) {
-      await db
-        .from('desk_presence')
-        .update({
-          active_workstation_id: null,
-          active_device_name: null,
-          started_at: null,
-          updated_at: nowIso,
-        })
-        .eq('desk_id', s.desk_id)
-        .eq('active_workstation_id', s.workstation_id);
-    }
-  }
-
-  const { data, error } = await db
-    .from('desk_presence')
-    .select('desk_id, active_workstation_id, active_device_name, started_at')
-    .eq('camp_id', campId);
-
-  if (error) throw new Error(error.message);
-
+): Record<DeskId, DeskPresenceInfo> {
   const result = {} as Record<DeskId, DeskPresenceInfo>;
   for (const desk of DESKS) {
     result[desk.id] = {
@@ -253,7 +238,7 @@ export async function getDeskPresenceMap(
     };
   }
 
-  for (const row of data ?? []) {
+  for (const row of rows) {
     const dId = row.desk_id as DeskId;
     if (result[dId]) {
       result[dId] = {
@@ -269,4 +254,159 @@ export async function getDeskPresenceMap(
   }
 
   return result;
+}
+
+export async function getDeskPresenceMap(
+  campId: string,
+  currentWorkstationId?: string | null
+): Promise<Record<DeskId, DeskPresenceInfo>> {
+  const db = getSupabaseServiceClient();
+
+  const nowIso = new Date().toISOString();
+  const { data: expiredSessions } = await db
+    .from('desk_sessions')
+    .select('id, desk_id, workstation_id')
+    .eq('camp_id', campId)
+    .eq('status', 'active')
+    .lte('expires_at', nowIso);
+
+  if (expiredSessions && expiredSessions.length > 0) {
+    const expiredIds = expiredSessions.map((s) => s.id);
+    await db
+      .from('desk_sessions')
+      .update({ status: 'expired' })
+      .in('id', expiredIds);
+
+    await Promise.all(
+      expiredSessions.map((s) =>
+        db
+          .from('desk_presence')
+          .update({
+            active_workstation_id: null,
+            active_device_name: null,
+            started_at: null,
+            updated_at: nowIso,
+          })
+          .eq('desk_id', s.desk_id)
+          .eq('active_workstation_id', s.workstation_id)
+      )
+    );
+  }
+
+  const { data, error } = await db
+    .from('desk_presence')
+    .select('desk_id, active_workstation_id, active_device_name, started_at')
+    .eq('camp_id', campId);
+
+  if (error) throw new Error(error.message);
+
+  return formatDeskPresenceRows(data ?? [], currentWorkstationId);
+}
+
+/**
+ * Fetches the full camp snapshot in a single PostgreSQL RPC round-trip when
+ * migration 005_fast_snapshot_rpc.sql is applied, with automatic fallback to
+ * parallelized REST queries.
+ */
+export async function getCampSnapshotBundle(options: {
+  piiDeskId?: DeskId | null;
+  includeAllPii?: boolean;
+  currentWorkstationId?: string | null;
+  includeMapPositions?: boolean;
+  includeSlots?: boolean;
+}): Promise<CampSnapshotBundle> {
+  const db = getSupabaseServiceClient();
+
+  const { data: rpcData, error: rpcError } = await db.rpc(
+    'get_camp_snapshot_json',
+    {
+      p_pii_desk_id: options.piiDeskId ?? null,
+      p_include_all_pii: Boolean(options.includeAllPii),
+    }
+  );
+
+  if (!rpcError && rpcData) {
+    const payload = rpcData as {
+      camp: ActiveCampRow;
+      zones: Array<{
+        id: string;
+        camp_id: string;
+        desk_id: DeskId;
+        name: string;
+        kind: 'tent' | 'dorm';
+        bunk_count: number;
+        capacity: number;
+        display_order: number;
+      }>;
+      slots: RawSlotRow[];
+      statuses: RawSlotStatusRow[];
+      assignments: RawAssignmentWithGroupRow[];
+      map_positions: Array<{ zone_id: string; pos_left: number; pos_top: number }>;
+      desk_presence: Array<{
+        desk_id: string;
+        active_workstation_id: string | null;
+        active_device_name: string | null;
+        started_at: string | null;
+      }>;
+    };
+
+    cachedActiveCamp = { row: payload.camp, expiresAt: Date.now() + 60_000 };
+
+    const mapPositions: Record<string, MapPositionRecord> = {};
+    for (const row of payload.map_positions ?? []) {
+      mapPositions[row.zone_id] = {
+        zoneId: row.zone_id,
+        left: row.pos_left,
+        top: row.pos_top,
+      };
+    }
+
+    return {
+      camp: payload.camp,
+      zones: (payload.zones ?? []).map((row) => ({
+        id: row.id,
+        campId: row.camp_id,
+        deskId: row.desk_id,
+        name: row.name,
+        kind: row.kind,
+        bunkCount: row.bunk_count,
+        capacity: row.capacity,
+        displayOrder: row.display_order,
+      })),
+      slots: payload.slots ?? [],
+      statuses: payload.statuses ?? [],
+      assignments: payload.assignments ?? [],
+      mapPositions,
+      deskPresence: formatDeskPresenceRows(
+        payload.desk_presence ?? [],
+        options.currentWorkstationId
+      ),
+    };
+  }
+
+  // Fallback to parallelized queries if 005_fast_snapshot_rpc.sql has not been applied yet
+  const camp = await getActiveCamp();
+  const [zones, slots, statuses, assignments, mapPositions, deskPresence] =
+    await Promise.all([
+      getActiveZones(camp.id),
+      options.includeSlots === false ? Promise.resolve([]) : getActiveSlots(camp.id),
+      getSlotStatuses(camp.id),
+      options.includeAllPii
+        ? getOccupiedAssignmentsWithGroups(camp.id)
+        : options.piiDeskId
+          ? getOccupiedAssignmentsWithGroups(camp.id, options.piiDeskId)
+          : Promise.resolve([]),
+      options.includeMapPositions ? getMapPositions(camp.id) : Promise.resolve({}),
+      getDeskPresenceMap(camp.id, options.currentWorkstationId),
+    ]);
+
+  return {
+    camp,
+    zones,
+    slots,
+    statuses,
+    assignments,
+    mapPositions,
+    deskPresence,
+  };
 }

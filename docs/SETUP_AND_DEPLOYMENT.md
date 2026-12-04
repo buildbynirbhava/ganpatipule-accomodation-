@@ -21,8 +21,9 @@ Follow these steps to configure Supabase, provision an Admin user, run locally, 
 Open **SQL Editor** in your Supabase Dashboard and execute the three migration files in exact order:
 
 1. `supabase/migrations/001_initial_schema.sql` — Creates all tables (`camps`, `desks`, `zones`, `sleeping_slots`, `workstations`, `desk_sessions`, `desk_presence`, `groups`, `bed_assignments`, `bed_slot_status`, `admin_profiles`, `audit_logs`, `notifications`, `map_positions`), partial unique indexes, and atomic PL/pgSQL functions.
-2. `supabase/migrations/002_rls_and_realtime.sql` — Enables Row Level Security (RLS), locks sensitive operational/PII tables from `anon`, restricts atomic RPC execution to `service_role`, and adds sanitized projection tables to `supabase_realtime`.
+2. `supabase/migrations/002_rls_and_realtime.sql` — Enables Row Level Security (RLS), configures explicit role grants, locks sensitive operational/PII tables from `anon`, restricts atomic RPC execution to `service_role`, and adds sanitized projection tables to `supabase_realtime`.
 3. `supabase/migrations/003_seed_camp_structure.sql` — Seeds the active camp, 4 desks, 30 initial zones (tents & dormitories), sleeping slots, and default 2D map coordinates (with **zero** fake occupancy).
+4. `supabase/migrations/005_fast_snapshot_rpc.sql` — *(Recommended performance boost)* Adds `get_camp_snapshot_json` so workspace and admin dashboard snapshots load in a single SQL round-trip.
 
 ---
 

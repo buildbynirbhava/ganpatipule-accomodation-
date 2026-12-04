@@ -39,10 +39,18 @@ export function RoleEntryScreen({
     }
   }, [toastTitle, toastBody, showToast]);
 
+  // Terminate any lingering admin auth session whenever returning to Homepage / Login
+  // so browser Back + re-entry always requires entering email & password again.
+  useEffect(() => {
+    router.prefetch('/volunteer');
+    fetch('/api/auth/logout', { method: 'POST', keepalive: true }).catch(() => {});
+  }, [router]);
+
   function handleToggleAdminBox() {
     setShowAdminLogin((prev) => {
       const next = !prev;
       if (next) {
+        router.prefetch('/admin/dashboard');
         setTimeout(() => emailInputRef.current?.focus(), 20);
       }
       return next;
@@ -70,7 +78,6 @@ export function RoleEntryScreen({
       const target =
         nextPath && nextPath.startsWith('/admin') ? nextPath : '/admin/dashboard';
       router.push(target);
-      router.refresh();
     } catch {
       setLoginError('Unable to reach server. Check your connection and try again.');
       setSubmitting(false);

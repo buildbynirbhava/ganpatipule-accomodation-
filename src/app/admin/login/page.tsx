@@ -1,8 +1,6 @@
-import { redirect } from 'next/navigation';
 import { AdminLoginClient } from '@/components/admin/AdminLoginClient';
 import { SupabaseConfigError } from '@/components/shared/SupabaseConfigError';
-import { getVerifiedAdminSession } from '@/lib/auth/adminAuth';
-import { classifyDatabaseError, isSupabasePublicConfigured } from '@/lib/supabase/config';
+import { getPublicSupabaseEnv } from '@/lib/supabase/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,23 +11,18 @@ export default async function AdminLoginPage({
 }) {
   const sp = await searchParams;
 
-  if (isSupabasePublicConfigured()) {
-    try {
-      const admin = await getVerifiedAdminSession();
-      if (admin) {
-        redirect('/admin/dashboard');
-      }
-    } catch (err) {
-      if (
-        typeof err === 'object' &&
-        err !== null &&
-        'digest' in err &&
-        String((err as { digest: unknown }).digest).startsWith('NEXT_REDIRECT')
-      ) {
-        throw err;
-      }
-      return <SupabaseConfigError error={classifyDatabaseError(err)} backHref="/" />;
-    }
+  if (!getPublicSupabaseEnv()) {
+    return (
+      <SupabaseConfigError
+        error={{
+          kind: 'missing_env',
+          title: 'Supabase Configuration Required',
+          message:
+            'Supabase environment variables are not configured. Add your project credentials in .env.local (or Vercel Environment Variables).',
+        }}
+        backHref="/"
+      />
+    );
   }
 
   const initialError =

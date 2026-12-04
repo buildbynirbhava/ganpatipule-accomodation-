@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { DESKS } from '@/features/desks/constants';
 import { computeZoneOccupancyStats } from '@/features/occupancy/stats';
@@ -25,6 +25,12 @@ export function DeskGateClient({ initialSnapshot }: DeskGateClientProps) {
     activeDeviceName: string;
   } | null>(null);
   const [enteringDesk, setEnteringDesk] = useState(false);
+
+  useEffect(() => {
+    for (const desk of DESKS) {
+      router.prefetch(`/volunteer/${desk.id}`);
+    }
+  }, [router]);
 
   const handleRealtimeSync = useCallback(() => {
     router.refresh();
@@ -68,7 +74,6 @@ export function DeskGateClient({ initialSnapshot }: DeskGateClientProps) {
         ? `?takeover=1&prev=${encodeURIComponent(data.loggedOutDeviceName ?? 'another device')}`
         : '';
       router.push(`/volunteer/${deskId}${query}`);
-      router.refresh();
     } catch {
       showToast('Connection Error', 'Failed to reach server to enter desk.', false);
       setEnteringDesk(false);

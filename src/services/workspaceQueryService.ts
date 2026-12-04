@@ -1,12 +1,9 @@
 import 'server-only';
 import {
-  getActiveCamp,
-  getActiveSlots,
-  getActiveZones,
-  getDeskPresenceMap,
-  getMapPositions,
-  getOccupiedAssignmentsWithGroups,
-  getSlotStatuses,
+  getCampSnapshotBundle,
+  type RawAssignmentWithGroupRow,
+  type RawSlotRow,
+  type RawSlotStatusRow,
 } from '@/repositories/campRepository';
 import { formatTimestampIST } from '@/lib/utils/format';
 import type { ValidatedDeskSession } from '@/repositories/workstationRepository';
@@ -31,9 +28,9 @@ export interface DeskGateSnapshot {
 
 function buildSlotsByZone(
   zones: ZoneRecord[],
-  rawSlots: Awaited<ReturnType<typeof getActiveSlots>>,
-  rawStatuses: Awaited<ReturnType<typeof getSlotStatuses>>,
-  assignments: Awaited<ReturnType<typeof getOccupiedAssignmentsWithGroups>>
+  rawSlots: RawSlotRow[],
+  rawStatuses: RawSlotStatusRow[],
+  assignments: RawAssignmentWithGroupRow[]
 ): Record<string, SleepingSlotView[]> {
   const statusMap = new Map(rawStatuses.map((s) => [s.slot_id, s]));
   const assignmentMap = new Map(assignments.map((a) => [a.slot_id, a]));
@@ -74,76 +71,83 @@ function buildSlotsByZone(
 export async function getDeskGateSnapshot(
   currentWorkstationId?: string | null
 ): Promise<DeskGateSnapshot> {
-  const camp = await getActiveCamp();
-  const [zones, rawSlots, rawStatuses, deskPresence] = await Promise.all([
-    getActiveZones(camp.id),
-    getActiveSlots(camp.id),
-    getSlotStatuses(camp.id),
-    getDeskPresenceMap(camp.id, currentWorkstationId),
-  ]);
+  const bundle = await getCampSnapshotBundle({
+    piiDeskId: null,
+    includeAllPii: false,
+    currentWorkstationId,
+    includeMapPositions: false,
+  });
 
-  const slotsByZone = buildSlotsByZone(zones, rawSlots, rawStatuses, []);
+  const slotsByZone = buildSlotsByZone(
+    bundle.zones,
+    bundle.slots,
+    bundle.statuses,
+    []
+  );
 
   return {
-    campId: camp.id,
-    campName: camp.name,
-    zones,
+    campId: bundle.camp.id,
+    campName: bundle.camp.name,
+    zones: bundle.zones,
     slotsByZone,
-    deskPresence,
+    deskPresence: bundle.deskPresence,
   };
 }
 
 export async function getVolunteerWorkspaceSnapshot(
   session: ValidatedDeskSession
 ): Promise<VolunteerWorkspaceSnapshot> {
-  const camp = await getActiveCamp();
-  const [zones, rawSlots, rawStatuses, ownDeskAssignments, mapPositions, deskPresence] =
-    await Promise.all([
-      getActiveZones(camp.id),
-      getActiveSlots(camp.id),
-      getSlotStatuses(camp.id),
-      // Strict desk-level authorization: ONLY load guest/group PII for the volunteer's own active desk
-      getOccupiedAssignmentsWithGroups(camp.id, session.deskId),
-      getMapPositions(camp.id),
-      getDeskPresenceMap(camp.id, session.workstationId),
-    ]);
+  const bundle = await getCampSnapshotBundle({
+    piiDeskId: session.deskId,
+    includeAllPii: false,
+    currentWorkstationId: session.workstationId,
+    includeMapPositions: true,
+  });
 
-  const slotsByZone = buildSlotsByZone(zones, rawSlots, rawStatuses, ownDeskAssignments);
+  const slotsByZone = buildSlotsByZone(
+    bundle.zones,
+    bundle.slots,
+    bundle.statuses,
+    bundle.assignments
+  );
 
   return {
-    campId: camp.id,
-    campName: camp.name,
+    campId: bundle.camp.id,
+    campName: bundle.camp.name,
     activeDeskId: session.deskId,
     workstationId: session.workstationId,
     deviceName: session.deviceName,
-    zones,
+    zones: bundle.zones,
     slotsByZone,
-    mapPositions,
-    deskPresence,
+    mapPositions: bundle.mapPositions,
+    deskPresence: bundle.deskPresence,
   };
 }
 
 export async function getAdminDashboardSnapshot(
   admin: VerifiedAdminSession
 ): Promise<AdminDashboardSnapshot> {
-  const camp = await getActiveCamp();
-  const [zones, rawSlots, rawStatuses, allAssignments, deskPresence] = await Promise.all([
-    getActiveZones(camp.id),
-    getActiveSlots(camp.id),
-    getSlotStatuses(camp.id),
-    getOccupiedAssignmentsWithGroups(camp.id),
-    getDeskPresenceMap(camp.id, null),
-  ]);
+  const bundle = await getCampSnapshotBundle({
+    piiDeskId: null,
+    includeAllPii: true,
+    currentWorkstationId: null,
+    includeMapPositions: false,
+  });
 
-  const slotsByZone = buildSlotsByZone(zones, rawSlots, rawStatuses, allAssignments);
+  const slotsByZone = buildSlotsByZone(
+    bundle.zones,
+    bundle.slots,
+    bundle.statuses,
+    bundle.assignments
+  );
   const representativesByZone: Record<string, RepresentativeSummary[]> = {};
 
-  for (const z of zones) {
+  for (const z of bundle.zones) {
     const groupMap = new Map<string, RepresentativeSummary>();
     const zoneSlots = slotsByZone[z.id] ?? [];
     const slotById = new Map(zoneSlots.map((s) => [s.id, s]));
 
-    for (const a of allAssignments) {
+    for (const a of bundle.assignments) {
       if (a.zone_id !== z.id || !a.groups) continue;
       const slot = slotById.get(a.slot_id);
       if (!slot) continue;
@@ -167,12 +171,12 @@ export async function getAdminDashboardSnapshot(
   }
 
   return {
-    campId: camp.id,
-    campName: camp.name,
+    campId: bundle.camp.id,
+    campName: bundle.camp.name,
     adminEmail: admin.email,
-    zones,
+    zones: bundle.zones,
     slotsByZone,
     representativesByZone,
-    deskPresence,
+    deskPresence: bundle.deskPresence,
   };
 }
