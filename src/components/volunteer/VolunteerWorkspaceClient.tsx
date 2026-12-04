@@ -200,7 +200,7 @@ export function VolunteerWorkspaceClient({
     } catch {
       // Proceed to homepage even if network fails
     }
-    router.push('/');
+    window.location.assign('/');
   }
 
   async function handleSwitchDesk() {
@@ -209,7 +209,7 @@ export function VolunteerWorkspaceClient({
     } catch {
       // Proceed to desk gate even if network fails
     }
-    router.push('/volunteer');
+    window.location.assign('/volunteer');
   }
 
   function handleAutoSelect() {

@@ -2,10 +2,8 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 
 export function AdminResetPasswordClient() {
-  const router = useRouter();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +39,7 @@ export function AdminResetPasswordClient() {
 
       setSuccess(true);
       setTimeout(() => {
-        router.push('/admin/dashboard');
+        window.location.assign('/admin/dashboard');
       }, 1200);
     } catch {
       setError('Network error while updating password.');
