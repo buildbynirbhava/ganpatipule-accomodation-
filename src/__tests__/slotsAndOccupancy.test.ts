@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { computeZoneSlotLayout } from '@/features/accommodation/slots';
+import { computeZoneOccupancyStats } from '@/features/occupancy/stats';
+import type { SleepingSlotView, ZoneRecord } from '@/types/domain';
+
+describe('computeZoneSlotLayout', () => {
+  it('generates standard tent slots B-01..B-30', () => {
+    const layout = computeZoneSlotLayout('indian-female', 'tent', 0, 30);
+    expect(layout.total).toBe(30);
+    expect(layout.bunkCount).toBe(0);
+    expect(layout.bunkBedsCount).toBe(0);
+    expect(layout.floorCount).toBe(30);
+    expect(layout.slots).toHaveLength(30);
+    expect(layout.slots[0]).toMatchObject({
+      slotKey: 'S-1',
+      label: 'B-01',
+      tier: 'standard',
+    });
+    expect(layout.slots[29]).toMatchObject({
+      slotKey: 'S-30',
+      label: 'B-30',
+      tier: 'standard',
+    });
+  });
+
+  it('generates foreign dorm slots with L/U bunks and floor beds starting after last bunk', () => {
+    const layout = computeZoneSlotLayout('foreign-female', 'dorm', 30, 100);
+    expect(layout.total).toBe(100);
+    expect(layout.bunkCount).toBe(30);
+    expect(layout.bunkBedsCount).toBe(60);
+    expect(layout.floorCount).toBe(40);
+    expect(layout.slots).toHaveLength(100);
+
+    expect(layout.slots[0]).toMatchObject({
+      slotKey: 'L-1',
+      label: 'L1',
+      tier: 'lower',
+      bunkIndex: 1,
+    });
+    expect(layout.slots[1]).toMatchObject({
+      slotKey: 'U-1',
+      label: 'U1',
+      tier: 'upper',
+      bunkIndex: 1,
+    });
+    expect(layout.slots[60]).toMatchObject({
+      slotKey: 'F-31',
+      label: 'Floor 31',
+      shortNum: '31',
+      tier: 'floor',
+      floorNumber: 31,
+    });
+    expect(layout.slots[99]).toMatchObject({
+      slotKey: 'F-70',
+      label: 'Floor 70',
+      shortNum: '70',
+      tier: 'floor',
+      floorNumber: 70,
+    });
+  });
+
+  it('clamps foreign dorm total capacity to at least bunks * 2', () => {
+    const layout = computeZoneSlotLayout('foreign-male', 'dorm', 20, 10);
+    expect(layout.total).toBe(40);
+    expect(layout.floorCount).toBe(0);
+    expect(layout.slots).toHaveLength(40);
+  });
+});
+
+describe('computeZoneOccupancyStats', () => {
+  it('computes bunk and floor occupancy counts accurately for foreign dorms', () => {
+    const zone: ZoneRecord = {
+      id: 'z-dorm-f1',
+      campId: 'camp-1',
+      deskId: 'foreign-female',
+      name: 'Dormitory F1',
+      kind: 'dorm',
+      bunkCount: 2,
+      capacity: 6,
+      displayOrder: 1,
+    };
+
+    const layout = computeZoneSlotLayout('foreign-female', 'dorm', 2, 6);
+    const slots: SleepingSlotView[] = layout.slots.map((s) => ({
+      id: s.slotKey,
+      zoneId: zone.id,
+      slotKey: s.slotKey,
+      label: s.label,
+      shortNum: s.shortNum,
+      tier: s.tier,
+      bunkIndex: s.bunkIndex,
+      floorNumber: s.floorNumber,
+      sortOrder: s.sortOrder,
+      status:
+        s.slotKey === 'L-1' || s.slotKey === 'U-1' || s.slotKey === 'F-3'
+          ? 'occupied'
+          : 'available',
+      changeTag: null,
+      repName: '',
+      repId: '',
+      tag: '',
+      allocatedAt: '',
+    }));
+
+    const stats = computeZoneOccupancyStats(zone, slots);
+    expect(stats).toEqual({
+      total: 6,
+      freeTotal: 3,
+      occTotal: 3,
+      bunkCount: 2,
+      bunkBedsCount: 4,
+      occBunk: 2,
+      freeBunk: 2,
+      floorCount: 2,
+      occFloor: 1,
+      freeFloor: 1,
+    });
+  });
+});

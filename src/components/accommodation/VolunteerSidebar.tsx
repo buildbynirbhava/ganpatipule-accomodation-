@@ -1,0 +1,190 @@
+'use client';
+
+import { DESKS, getDeskObj } from '@/features/desks/constants';
+import { computeZoneOccupancyStats } from '@/features/occupancy/stats';
+import type { RealtimeConnectionState } from '@/hooks/useRealtimeSync';
+import type { DeskId, SleepingSlotView, ZoneRecord } from '@/types/domain';
+
+interface VolunteerSidebarProps {
+  activeDeskId: DeskId;
+  currentZoneId: string;
+  viewMode: 'terminal' | 'map';
+  zones: ZoneRecord[];
+  slotsByZone: Record<string, SleepingSlotView[]>;
+  connectionState: RealtimeConnectionState;
+  isDrawerOpen: boolean;
+  onCloseDrawer: () => void;
+  onSelectZone: (zoneId: string) => void;
+  onSwitchView: (mode: 'terminal' | 'map') => void;
+  onSwitchDesk: () => void;
+  onGoHomepage: () => void;
+}
+
+export function VolunteerSidebar({
+  activeDeskId,
+  currentZoneId,
+  viewMode,
+  zones,
+  slotsByZone,
+  connectionState,
+  isDrawerOpen,
+  onCloseDrawer,
+  onSelectZone,
+  onSwitchView,
+  onSwitchDesk,
+  onGoHomepage,
+}: VolunteerSidebarProps) {
+  const activeDesk = getDeskObj(activeDeskId);
+  const orderedDesks = [activeDesk, ...DESKS.filter((d) => d.id !== activeDeskId)];
+
+  const dotClass =
+    connectionState === 'connected'
+      ? 'dot'
+      : connectionState === 'connecting'
+        ? 'dot reconnecting'
+        : 'dot disconnected';
+
+  const statusText =
+    connectionState === 'connected'
+      ? 'Synced with Admin'
+      : connectionState === 'connecting'
+        ? 'Syncing...'
+        : 'Sync Disconnected';
+
+  return (
+    <>
+      <div
+        className={`mobile-drawer-backdrop${isDrawerOpen ? ' open' : ''}`}
+        onClick={onCloseDrawer}
+        aria-hidden={!isDrawerOpen}
+      />
+      <aside className={isDrawerOpen ? 'drawer-open' : ''}>
+        <div>
+          <div className="sidebar-header">
+            <div className="sidebar-top-row">
+              <h2>Ganpatipule Seminar</h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <button
+                  type="button"
+                  className="back-link-btn desktop-only-btn"
+                  onClick={onGoHomepage}
+                >
+                  Go to Homepage
+                </button>
+                <button
+                  type="button"
+                  className="back-link-btn mobile-home-btn"
+                  onClick={onGoHomepage}
+                >
+                  Homepage
+                </button>
+                <button
+                  type="button"
+                  className="mobile-drawer-close-btn"
+                  onClick={onCloseDrawer}
+                  aria-label="Close zones drawer"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+            <div className="active-desk-bar">
+              <span className="active-desk-label" id="sidebarCurrentDeskLabel">
+                {activeDesk.shortBadge}
+              </span>
+              <span className="locked-desk-badge">Assigned Desk</span>
+            </div>
+          </div>
+          <div className="nav-mode-tabs">
+            <button
+              type="button"
+              className={`mode-btn${viewMode === 'terminal' ? ' active' : ''}`}
+              id="tabTerminal"
+              onClick={() => {
+                onSwitchView('terminal');
+                onCloseDrawer();
+              }}
+            >
+              Terminal Desk
+            </button>
+            <button
+              type="button"
+              className={`mode-btn${viewMode === 'map' ? ' active' : ''}`}
+              id="tabMap"
+              onClick={() => {
+                onSwitchView('map');
+                onCloseDrawer();
+              }}
+            >
+              2D Map Layout
+            </button>
+          </div>
+        </div>
+
+        <div className="tent-list" id="volTentList">
+          {orderedDesks.map((desk) => {
+            const editable = desk.id === activeDeskId;
+            const deskZones = zones.filter((z) => z.deskId === desk.id);
+
+            return (
+              <div key={desk.id}>
+                <div className="category-header">
+                  <span className="category-label">{desk.label}</span>
+                  <span
+                    className={`scope-tag ${editable ? 'editable' : 'readonly'}`}
+                  >
+                    {editable ? 'Editable' : 'Non-Editable'}
+                  </span>
+                </div>
+
+                {deskZones.map((z) => {
+                  const stats = computeZoneOccupancyStats(
+                    z,
+                    slotsByZone[z.id] ?? []
+                  );
+                  return (
+                    <button
+                      key={z.id}
+                      type="button"
+                      className={`tent-item${editable ? '' : ' readonly-item'}${
+                        z.id === currentZoneId ? ' active' : ''
+                      }`}
+                      onClick={() => {
+                        onSelectZone(z.id);
+                        onCloseDrawer();
+                      }}
+                    >
+                      <span>{z.name}</span>
+                      <span className="badge">{stats.freeTotal} free</span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="sidebar-footer">
+          <div className="status-offline">
+            <span className={dotClass}></span>
+            <span>{statusText}</span>
+          </div>
+          <button
+            type="button"
+            className="back-link-btn desktop-only-btn"
+            onClick={onGoHomepage}
+          >
+            Go to Homepage
+          </button>
+          <button
+            type="button"
+            className="back-link-btn mobile-switch-desk-btn"
+            onClick={onSwitchDesk}
+          >
+            Switch Desk
+          </button>
+        </div>
+      </aside>
+    </>
+  );
+}

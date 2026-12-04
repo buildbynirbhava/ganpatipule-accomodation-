@@ -1,0 +1,66 @@
+import { z } from 'zod';
+
+export const deskIdSchema = z.enum([
+  'indian-female',
+  'indian-male',
+  'foreign-female',
+  'foreign-male',
+]);
+
+export const zoneKindSchema = z.enum(['tent', 'dorm']);
+
+export const releaseReasonSchema = z.enum(['mistake', 'user-request']);
+
+export const groupCategorySchema = z.enum([
+  'Standard Group',
+  'Senior Citizen',
+  'Medical Priority',
+  'Foreign Delegation',
+]);
+
+export const adminLoginSchema = z.object({
+  email: z.string().trim().email('Please enter a valid admin email address.'),
+  password: z.string().min(1, 'Password is required.'),
+});
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().email('Please enter a valid admin email address.'),
+});
+
+export const resetPasswordSchema = z.object({
+  password: z.string().min(8, 'Password must be at least 8 characters.'),
+});
+
+export const enterDeskSchema = z.object({
+  deskId: deskIdSchema,
+  deviceName: z.string().trim().min(1).max(80).optional(),
+  confirmTakeover: z.boolean().optional().default(false),
+});
+
+export const allocateBedsSchema = z.object({
+  zoneId: z.string().trim().min(1, 'Zone ID is required.'),
+  slotKeys: z.array(z.string().trim().min(1)).min(1, 'Select at least one available bed.'),
+  repName: z.string().trim().min(1, 'Representative Name is required.').max(120),
+  repId: z.string().trim().min(1, 'ID / Phone Number is required.').max(80),
+  category: groupCategorySchema,
+});
+
+export const releaseBedSchema = z.object({
+  zoneId: z.string().trim().min(1, 'Zone ID is required.'),
+  slotKey: z.string().trim().min(1, 'Bed slot key is required.'),
+  reason: releaseReasonSchema,
+});
+
+export const upsertZoneSchema = z.object({
+  name: z.string().trim().min(1, 'Zone name cannot be empty.').max(80),
+  deskId: deskIdSchema,
+  kind: zoneKindSchema,
+  bunkCount: z.number().int().min(0).max(500).default(0),
+  capacity: z.number().int().min(1).max(2000),
+});
+
+export const updateMapPositionSchema = z.object({
+  zoneId: z.string().trim().min(1),
+  left: z.number().int().min(10).max(1040),
+  top: z.number().int().min(10).max(700),
+});

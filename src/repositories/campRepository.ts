@@ -1,0 +1,272 @@
+import 'server-only';
+import { getSupabaseServiceClient } from '@/lib/supabase/admin';
+import { DESKS } from '@/features/desks/constants';
+import type {
+  DeskId,
+  DeskPresenceInfo,
+  MapPositionRecord,
+  ZoneRecord,
+} from '@/types/domain';
+
+export interface ActiveCampRow {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+export interface RawSlotRow {
+  id: string;
+  zone_id: string;
+  slot_key: string;
+  label: string;
+  short_num: string;
+  tier: 'standard' | 'lower' | 'upper' | 'floor';
+  bunk_index: number | null;
+  floor_number: number | null;
+  sort_order: number;
+}
+
+export interface RawSlotStatusRow {
+  slot_id: string;
+  zone_id: string;
+  slot_key: string;
+  occupancy_status: 'available' | 'occupied';
+  change_tag: 'mistake' | 'user-request' | null;
+}
+
+export interface RawAssignmentWithGroupRow {
+  id: string;
+  desk_id: DeskId;
+  zone_id: string;
+  slot_id: string;
+  group_id: string;
+  allocated_at: string;
+  groups: {
+    id: string;
+    rep_name: string;
+    rep_id_or_phone: string;
+    category: string;
+  } | null;
+}
+
+export async function getActiveCamp(): Promise<ActiveCampRow> {
+  const db = getSupabaseServiceClient();
+  const { data, error } = await db
+    .from('camps')
+    .select('id, slug, name')
+    .eq('is_active', true)
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (!data) {
+    throw new Error('NO_ACTIVE_CAMP: No active camp record found in public.camps. Run seed migration 003_seed_camp_structure.sql.');
+  }
+
+  return data;
+}
+
+export async function getActiveZones(campId: string): Promise<ZoneRecord[]> {
+  const db = getSupabaseServiceClient();
+  const { data, error } = await db
+    .from('zones')
+    .select('id, camp_id, desk_id, name, kind, bunk_count, capacity, display_order')
+    .eq('camp_id', campId)
+    .eq('is_archived', false)
+    .order('display_order', { ascending: true });
+
+  if (error) throw new Error(error.message);
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    campId: row.camp_id,
+    deskId: row.desk_id as DeskId,
+    name: row.name,
+    kind: row.kind as 'tent' | 'dorm',
+    bunkCount: row.bunk_count,
+    capacity: row.capacity,
+    displayOrder: row.display_order,
+  }));
+}
+
+export async function getActiveSlots(campId: string): Promise<RawSlotRow[]> {
+  const db = getSupabaseServiceClient();
+  const allRows: RawSlotRow[] = [];
+  const pageSize = 1000;
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await db
+      .from('sleeping_slots')
+      .select('id, zone_id, slot_key, label, short_num, tier, bunk_index, floor_number, sort_order')
+      .eq('camp_id', campId)
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (error) throw new Error(error.message);
+    const batch = (data ?? []) as RawSlotRow[];
+    allRows.push(...batch);
+    if (batch.length < pageSize) break;
+    from += pageSize;
+  }
+
+  return allRows;
+}
+
+export async function getSlotStatuses(campId: string): Promise<RawSlotStatusRow[]> {
+  const db = getSupabaseServiceClient();
+  const allRows: RawSlotStatusRow[] = [];
+  const pageSize = 1000;
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await db
+      .from('bed_slot_status')
+      .select('slot_id, zone_id, slot_key, occupancy_status, change_tag')
+      .eq('camp_id', campId)
+      .order('slot_id', { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (error) throw new Error(error.message);
+    const batch = (data ?? []) as RawSlotStatusRow[];
+    allRows.push(...batch);
+    if (batch.length < pageSize) break;
+    from += pageSize;
+  }
+
+  return allRows;
+}
+
+export async function getOccupiedAssignmentsWithGroups(
+  campId: string,
+  deskIdFilter?: DeskId
+): Promise<RawAssignmentWithGroupRow[]> {
+  const db = getSupabaseServiceClient();
+  const allRows: RawAssignmentWithGroupRow[] = [];
+  const pageSize = 1000;
+  let from = 0;
+
+  while (true) {
+    let query = db
+      .from('bed_assignments')
+      .select(
+        'id, desk_id, zone_id, slot_id, group_id, allocated_at, groups ( id, rep_name, rep_id_or_phone, category )'
+      )
+      .eq('camp_id', campId)
+      .eq('status', 'occupied')
+      .order('allocated_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (deskIdFilter) {
+      query = query.eq('desk_id', deskIdFilter);
+    }
+
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+
+    const batch = (data ?? []) as unknown as RawAssignmentWithGroupRow[];
+    allRows.push(...batch);
+    if (batch.length < pageSize) break;
+    from += pageSize;
+  }
+
+  return allRows;
+}
+
+export async function getMapPositions(campId: string): Promise<Record<string, MapPositionRecord>> {
+  const db = getSupabaseServiceClient();
+  const { data, error } = await db
+    .from('map_positions')
+    .select('zone_id, pos_left, pos_top')
+    .eq('camp_id', campId);
+
+  if (error) throw new Error(error.message);
+
+  const map: Record<string, MapPositionRecord> = {};
+  for (const row of data ?? []) {
+    map[row.zone_id] = {
+      zoneId: row.zone_id,
+      left: row.pos_left,
+      top: row.pos_top,
+    };
+  }
+  return map;
+}
+
+export async function getDeskPresenceMap(
+  campId: string,
+  currentWorkstationId?: string | null
+): Promise<Record<DeskId, DeskPresenceInfo>> {
+  const db = getSupabaseServiceClient();
+
+  // Clean up expired active sessions so presence stays truthful
+  const nowIso = new Date().toISOString();
+  const { data: expiredSessions } = await db
+    .from('desk_sessions')
+    .select('id, desk_id, workstation_id')
+    .eq('camp_id', campId)
+    .eq('status', 'active')
+    .lte('expires_at', nowIso);
+
+  if (expiredSessions && expiredSessions.length > 0) {
+    const expiredIds = expiredSessions.map((s) => s.id);
+    await db
+      .from('desk_sessions')
+      .update({ status: 'expired' })
+      .in('id', expiredIds);
+
+    for (const s of expiredSessions) {
+      await db
+        .from('desk_presence')
+        .update({
+          active_workstation_id: null,
+          active_device_name: null,
+          started_at: null,
+          updated_at: nowIso,
+        })
+        .eq('desk_id', s.desk_id)
+        .eq('active_workstation_id', s.workstation_id);
+    }
+  }
+
+  const { data, error } = await db
+    .from('desk_presence')
+    .select('desk_id, active_workstation_id, active_device_name, started_at')
+    .eq('camp_id', campId);
+
+  if (error) throw new Error(error.message);
+
+  const result = {} as Record<DeskId, DeskPresenceInfo>;
+  for (const desk of DESKS) {
+    result[desk.id] = {
+      deskId: desk.id,
+      activeWorkstationId: null,
+      activeDeviceName: null,
+      startedAt: null,
+      isCurrentDevice: false,
+    };
+  }
+
+  for (const row of data ?? []) {
+    const dId = row.desk_id as DeskId;
+    if (result[dId]) {
+      result[dId] = {
+        deskId: dId,
+        activeWorkstationId: row.active_workstation_id,
+        activeDeviceName: row.active_device_name,
+        startedAt: row.started_at,
+        isCurrentDevice: Boolean(
+          currentWorkstationId && row.active_workstation_id === currentWorkstationId
+        ),
+      };
+    }
+  }
+
+  return result;
+}
