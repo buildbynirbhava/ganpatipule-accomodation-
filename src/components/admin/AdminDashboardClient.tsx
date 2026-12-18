@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminZoneEditor } from './AdminZoneEditor';
 import { AdminOverviewGrid } from './AdminOverviewGrid';
 import { AdminTentDetail } from './AdminTentDetail';
@@ -17,20 +17,32 @@ export function AdminDashboardClient({
   const [snapshot, setSnapshot] = useState<AdminDashboardSnapshot>(initialSnapshot);
   const [subpanel, setSubpanel] = useState<'edit' | 'data' | 'detail'>('edit');
   const [detailZoneId, setDetailZoneId] = useState<string | null>(null);
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
 
   const refreshAdminSnapshot = useCallback(async () => {
-    try {
-      const res = await fetch('/api/admin/overview', { cache: 'no-store' });
-      if (res.status === 401) {
-        window.location.replace('/admin/login');
-        return;
-      }
-      if (!res.ok) return;
-      const nextData = (await res.json()) as AdminDashboardSnapshot;
-      setSnapshot(nextData);
-    } catch {
-      // Transient network error
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
     }
+
+    const req = (async () => {
+      try {
+        const res = await fetch('/api/admin/overview', { cache: 'no-store' });
+        if (res.status === 401) {
+          window.location.replace('/admin/login');
+          return;
+        }
+        if (!res.ok) return;
+        const nextData = (await res.json()) as AdminDashboardSnapshot;
+        setSnapshot(nextData);
+      } catch {
+        // Transient network error
+      } finally {
+        refreshInFlightRef.current = null;
+      }
+    })();
+
+    refreshInFlightRef.current = req;
+    return req;
   }, []);
 
   useRealtimeSync({
@@ -125,6 +137,7 @@ export function AdminDashboardClient({
               setDetailZoneId(null);
               setSubpanel('data');
             }}
+            onRefresh={refreshAdminSnapshot}
           />
         ) : (
           <AdminOverviewGrid
@@ -139,6 +152,7 @@ export function AdminDashboardClient({
               setDetailZoneId(null);
               setSubpanel('edit');
             }}
+            onRefresh={refreshAdminSnapshot}
           />
         )}
       </div>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   allocateBedsSchema,
+  clearOccupancySchema,
   releaseBedSchema,
   updateMapPositionSchema,
   upsertZoneSchema,
@@ -68,6 +69,38 @@ describe('validation schemas', () => {
         capacity: 0,
       }).success
     ).toBe(false);
+  });
+
+  it('validates admin bulk and particular occupancy clear payloads', () => {
+    expect(
+      clearOccupancySchema.safeParse({
+        mode: 'zones',
+        zoneIds: ['z-tent-1', 'z-tent-2'],
+      }).success
+    ).toBe(true);
+
+    expect(
+      clearOccupancySchema.safeParse({
+        mode: 'zones',
+        zoneIds: [],
+      }).success
+    ).toBe(false);
+
+    expect(
+      clearOccupancySchema.safeParse({
+        mode: 'groups',
+        zoneId: 'z-tent-1',
+        groupIds: ['11111111-1111-4111-8111-111111111111'],
+      }).success
+    ).toBe(true);
+
+    expect(
+      clearOccupancySchema.safeParse({
+        mode: 'slots',
+        zoneId: 'z-tent-1',
+        slotIds: ['22222222-2222-4222-8222-222222222222'],
+      }).success
+    ).toBe(true);
   });
 });
 

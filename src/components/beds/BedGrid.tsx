@@ -1,6 +1,6 @@
 'use client';
 
-import { forwardRef } from 'react';
+import { forwardRef, memo, useMemo } from 'react';
 import { isForeignDorm } from '@/features/desks/constants';
 import { computeZoneOccupancyStats } from '@/features/occupancy/stats';
 import { BedCard } from './BedCard';
@@ -28,33 +28,49 @@ function matchesFilterAndQuery(
   if (filterMode === 'available' && slot.status !== 'available') return false;
   if (filterMode === 'occupied' && slot.status !== 'occupied') return false;
   if (query) {
-    const q = query.toLowerCase();
     const match =
-      (slot.repName || '').toLowerCase().includes(q) ||
-      (slot.repId || '').toLowerCase().includes(q) ||
-      slot.label.toLowerCase().includes(q);
+      (slot.repName || '').toLowerCase().includes(query) ||
+      (slot.repId || '').toLowerCase().includes(query) ||
+      slot.label.toLowerCase().includes(query);
     if (!match) return false;
   }
   return true;
 }
 
-export const BedGrid = forwardRef<HTMLDivElement, BedGridProps>(function BedGrid(
-  {
-    zone,
-    slots,
-    isEditable,
-    filterMode,
-    searchQuery,
-    selectedSlotKeys,
-    onFilterChange,
-    onSlotClick,
-    onToggleWholeBunk,
-  },
-  ref
-) {
-  const stats = computeZoneOccupancyStats(zone, slots);
-  const foreignDorm = isForeignDorm(zone.deskId, zone.kind);
-  const query = searchQuery.trim().toLowerCase();
+export const BedGrid = memo(
+  forwardRef<HTMLDivElement, BedGridProps>(function BedGrid(
+    {
+      zone,
+      slots,
+      isEditable,
+      filterMode,
+      searchQuery,
+      selectedSlotKeys,
+      onFilterChange,
+      onSlotClick,
+      onToggleWholeBunk,
+    },
+    ref
+  ) {
+    const stats = useMemo(
+      () => computeZoneOccupancyStats(zone, slots),
+      [zone, slots]
+    );
+    const foreignDorm = isForeignDorm(zone.deskId, zone.kind);
+    const query = searchQuery.trim().toLowerCase();
+
+    const selectedSet = useMemo(
+      () => new Set(selectedSlotKeys),
+      [selectedSlotKeys]
+    );
+
+    const slotByKey = useMemo(() => {
+      const map = new Map<string, SleepingSlotView>();
+      for (const s of slots) {
+        map.set(s.slotKey, s);
+      }
+      return map;
+    }, [slots]);
 
   return (
     <div className="bed-matrix-panel" id="bedMatrixPanel" ref={ref}>
@@ -120,8 +136,8 @@ export const BedGrid = forwardRef<HTMLDivElement, BedGridProps>(function BedGrid
               <div className="bunk-units-grid">
                 {Array.from({ length: stats.bunkCount }, (_, idx) => {
                   const k = idx + 1;
-                  const lSlot = slots.find((s) => s.slotKey === `L-${k}`);
-                  const uSlot = slots.find((s) => s.slotKey === `U-${k}`);
+                  const lSlot = slotByKey.get(`L-${k}`);
+                  const uSlot = slotByKey.get(`U-${k}`);
                   const showL =
                     lSlot && matchesFilterAndQuery(lSlot, filterMode, query);
                   const showU =
@@ -147,16 +163,16 @@ export const BedGrid = forwardRef<HTMLDivElement, BedGridProps>(function BedGrid
                           <BedCard
                             slot={lSlot}
                             isEditable={isEditable}
-                            isSelected={selectedSlotKeys.includes(lSlot.slotKey)}
-                            onClick={() => onSlotClick(lSlot.slotKey)}
+                            isSelected={selectedSet.has(lSlot.slotKey)}
+                            onSlotClick={onSlotClick}
                           />
                         ) : null}
                         {showU && uSlot ? (
                           <BedCard
                             slot={uSlot}
                             isEditable={isEditable}
-                            isSelected={selectedSlotKeys.includes(uSlot.slotKey)}
-                            onClick={() => onSlotClick(uSlot.slotKey)}
+                            isSelected={selectedSet.has(uSlot.slotKey)}
+                            onSlotClick={onSlotClick}
                           />
                         ) : null}
                       </div>
@@ -189,8 +205,8 @@ export const BedGrid = forwardRef<HTMLDivElement, BedGridProps>(function BedGrid
                       key={fSlot.slotKey}
                       slot={fSlot}
                       isEditable={isEditable}
-                      isSelected={selectedSlotKeys.includes(fSlot.slotKey)}
-                      onClick={() => onSlotClick(fSlot.slotKey)}
+                      isSelected={selectedSet.has(fSlot.slotKey)}
+                      onSlotClick={onSlotClick}
                     />
                   ))}
               </div>
@@ -205,8 +221,8 @@ export const BedGrid = forwardRef<HTMLDivElement, BedGridProps>(function BedGrid
                   key={slot.slotKey}
                   slot={slot}
                   isEditable={isEditable}
-                  isSelected={selectedSlotKeys.includes(slot.slotKey)}
-                  onClick={() => onSlotClick(slot.slotKey)}
+                  isSelected={selectedSet.has(slot.slotKey)}
+                  onSlotClick={onSlotClick}
                 />
               ))}
           </div>
@@ -214,4 +230,5 @@ export const BedGrid = forwardRef<HTMLDivElement, BedGridProps>(function BedGrid
       </div>
     </div>
   );
-});
+  })
+);

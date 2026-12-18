@@ -60,6 +60,15 @@ export interface CampSnapshotBundle {
 }
 
 let cachedActiveCamp: { row: ActiveCampRow; expiresAt: number } | null = null;
+let fastSnapshotRpcMissingUntil = 0;
+
+function isMissingRpcFunctionError(msg: string): boolean {
+  return (
+    msg.includes('Could not find the function') ||
+    msg.includes('PGRST202') ||
+    msg.includes('42883')
+  );
+}
 
 export async function getActiveCamp(): Promise<ActiveCampRow> {
   if (cachedActiveCamp && cachedActiveCamp.expiresAt > Date.now()) {
@@ -113,14 +122,43 @@ export async function getActiveZones(campId: string): Promise<ZoneRecord[]> {
 
 export async function getActiveSlots(campId: string): Promise<RawSlotRow[]> {
   const db = getSupabaseServiceClient();
-  const allRows: RawSlotRow[] = [];
   const pageSize = 1000;
-  let from = 0;
+  const selectCols =
+    'id, zone_id, slot_key, label, short_num, tier, bunk_index, floor_number, sort_order';
 
-  while (true) {
+  // Fetch first 2,000 slots in parallel (covers standard 1,970-slot layout in 1 round-trip)
+  const [p0, p1] = await Promise.all([
+    db
+      .from('sleeping_slots')
+      .select(selectCols)
+      .eq('camp_id', campId)
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true })
+      .order('id', { ascending: true })
+      .range(0, pageSize - 1),
+    db
+      .from('sleeping_slots')
+      .select(selectCols)
+      .eq('camp_id', campId)
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true })
+      .order('id', { ascending: true })
+      .range(pageSize, pageSize * 2 - 1),
+  ]);
+
+  if (p0.error) throw new Error(p0.error.message);
+  if (p1.error) throw new Error(p1.error.message);
+
+  const b0 = (p0.data ?? []) as RawSlotRow[];
+  const b1 = (p1.data ?? []) as RawSlotRow[];
+  const allRows: RawSlotRow[] = [...b0, ...b1];
+
+  let from = pageSize * 2;
+  let lastLen = b1.length;
+  while (lastLen >= pageSize) {
     const { data, error } = await db
       .from('sleeping_slots')
-      .select('id, zone_id, slot_key, label, short_num, tier, bunk_index, floor_number, sort_order')
+      .select(selectCols)
       .eq('camp_id', campId)
       .eq('is_active', true)
       .order('sort_order', { ascending: true })
@@ -130,7 +168,7 @@ export async function getActiveSlots(campId: string): Promise<RawSlotRow[]> {
     if (error) throw new Error(error.message);
     const batch = (data ?? []) as RawSlotRow[];
     allRows.push(...batch);
-    if (batch.length < pageSize) break;
+    lastLen = batch.length;
     from += pageSize;
   }
 
@@ -139,14 +177,37 @@ export async function getActiveSlots(campId: string): Promise<RawSlotRow[]> {
 
 export async function getSlotStatuses(campId: string): Promise<RawSlotStatusRow[]> {
   const db = getSupabaseServiceClient();
-  const allRows: RawSlotStatusRow[] = [];
   const pageSize = 1000;
-  let from = 0;
+  const selectCols = 'slot_id, zone_id, slot_key, occupancy_status, change_tag';
 
-  while (true) {
+  const [p0, p1] = await Promise.all([
+    db
+      .from('bed_slot_status')
+      .select(selectCols)
+      .eq('camp_id', campId)
+      .order('slot_id', { ascending: true })
+      .range(0, pageSize - 1),
+    db
+      .from('bed_slot_status')
+      .select(selectCols)
+      .eq('camp_id', campId)
+      .order('slot_id', { ascending: true })
+      .range(pageSize, pageSize * 2 - 1),
+  ]);
+
+  if (p0.error) throw new Error(p0.error.message);
+  if (p1.error) throw new Error(p1.error.message);
+
+  const b0 = (p0.data ?? []) as RawSlotStatusRow[];
+  const b1 = (p1.data ?? []) as RawSlotStatusRow[];
+  const allRows: RawSlotStatusRow[] = [...b0, ...b1];
+
+  let from = pageSize * 2;
+  let lastLen = b1.length;
+  while (lastLen >= pageSize) {
     const { data, error } = await db
       .from('bed_slot_status')
-      .select('slot_id, zone_id, slot_key, occupancy_status, change_tag')
+      .select(selectCols)
       .eq('camp_id', campId)
       .order('slot_id', { ascending: true })
       .range(from, from + pageSize - 1);
@@ -154,7 +215,7 @@ export async function getSlotStatuses(campId: string): Promise<RawSlotStatusRow[
     if (error) throw new Error(error.message);
     const batch = (data ?? []) as RawSlotStatusRow[];
     allRows.push(...batch);
-    if (batch.length < pageSize) break;
+    lastLen = batch.length;
     from += pageSize;
   }
 
@@ -263,22 +324,27 @@ export async function getDeskPresenceMap(
   const db = getSupabaseServiceClient();
 
   const nowIso = new Date().toISOString();
-  const { data: expiredSessions } = await db
-    .from('desk_sessions')
-    .select('id, desk_id, workstation_id')
-    .eq('camp_id', campId)
-    .eq('status', 'active')
-    .lte('expires_at', nowIso);
+  const [{ data: expiredSessions }, { data, error }] = await Promise.all([
+    db
+      .from('desk_sessions')
+      .select('id, desk_id, workstation_id')
+      .eq('camp_id', campId)
+      .eq('status', 'active')
+      .lte('expires_at', nowIso),
+    db
+      .from('desk_presence')
+      .select('desk_id, active_workstation_id, active_device_name, started_at')
+      .eq('camp_id', campId),
+  ]);
+
+  if (error) throw new Error(error.message);
 
   if (expiredSessions && expiredSessions.length > 0) {
     const expiredIds = expiredSessions.map((s) => s.id);
-    await db
-      .from('desk_sessions')
-      .update({ status: 'expired' })
-      .in('id', expiredIds);
-
-    await Promise.all(
-      expiredSessions.map((s) =>
+    const expiredSet = new Set(expiredSessions.map((s) => s.desk_id));
+    await Promise.all([
+      db.from('desk_sessions').update({ status: 'expired' }).in('id', expiredIds),
+      ...expiredSessions.map((s) =>
         db
           .from('desk_presence')
           .update({
@@ -289,16 +355,21 @@ export async function getDeskPresenceMap(
           })
           .eq('desk_id', s.desk_id)
           .eq('active_workstation_id', s.workstation_id)
-      )
+      ),
+    ]);
+
+    const cleanedRows = (data ?? []).map((row) =>
+      expiredSet.has(row.desk_id)
+        ? {
+            ...row,
+            active_workstation_id: null,
+            active_device_name: null,
+            started_at: null,
+          }
+        : row
     );
+    return formatDeskPresenceRows(cleanedRows, currentWorkstationId);
   }
-
-  const { data, error } = await db
-    .from('desk_presence')
-    .select('desk_id, active_workstation_id, active_device_name, started_at')
-    .eq('camp_id', campId);
-
-  if (error) throw new Error(error.message);
 
   return formatDeskPresenceRows(data ?? [], currentWorkstationId);
 }
@@ -316,16 +387,23 @@ export async function getCampSnapshotBundle(options: {
   includeSlots?: boolean;
 }): Promise<CampSnapshotBundle> {
   const db = getSupabaseServiceClient();
+  const shouldTryFastRpc =
+    options.includeSlots !== false && Date.now() > fastSnapshotRpcMissingUntil;
 
-  const { data: rpcData, error: rpcError } = await db.rpc(
-    'get_camp_snapshot_json',
-    {
-      p_pii_desk_id: options.piiDeskId ?? null,
-      p_include_all_pii: Boolean(options.includeAllPii),
+  if (shouldTryFastRpc) {
+    const { data: rpcData, error: rpcError } = await db.rpc(
+      'get_camp_snapshot_json',
+      {
+        p_pii_desk_id: options.piiDeskId ?? null,
+        p_include_all_pii: Boolean(options.includeAllPii),
+      }
+    );
+
+    if (rpcError && isMissingRpcFunctionError(rpcError.message)) {
+      fastSnapshotRpcMissingUntil = Date.now() + 5 * 60_000;
     }
-  );
 
-  if (!rpcError && rpcData) {
+    if (!rpcError && rpcData) {
     const payload = rpcData as {
       camp: ActiveCampRow;
       zones: Array<{
@@ -382,6 +460,7 @@ export async function getCampSnapshotBundle(options: {
         options.currentWorkstationId
       ),
     };
+    }
   }
 
   // Fallback to parallelized queries if 005_fast_snapshot_rpc.sql has not been applied yet

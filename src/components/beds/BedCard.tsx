@@ -1,19 +1,20 @@
 'use client';
 
+import { memo } from 'react';
 import type { SleepingSlotView } from '@/types/domain';
 
 interface BedCardProps {
   slot: SleepingSlotView;
   isEditable: boolean;
   isSelected: boolean;
-  onClick: () => void;
+  onSlotClick: (slotKey: string) => void;
 }
 
-export function BedCard({
+export const BedCard = memo(function BedCard({
   slot,
   isEditable,
   isSelected,
-  onClick,
+  onSlotClick,
 }: BedCardProps) {
   let cls = `bed-card ${slot.status}`;
   if (!isEditable) cls += ' readonly-card';
@@ -47,7 +48,7 @@ export function BedCard({
   const statusText = isSelected ? 'Selected' : slot.status;
 
   return (
-    <div className={cls} title={hoverText} onClick={onClick}>
+    <div className={cls} title={hoverText} onClick={() => onSlotClick(slot.slotKey)}>
       {slot.status === 'available' && slot.changeTag ? (
         <span
           className={`bed-changed-corner-tag ${slot.changeTag}`}
@@ -59,4 +60,4 @@ export function BedCard({
       <div className="bed-status">{statusText}</div>
     </div>
   );
-}
+});

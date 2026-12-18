@@ -1,7 +1,12 @@
 import 'server-only';
 import { getVerifiedAdminSession } from '@/lib/auth/adminAuth';
 import { getActiveCamp } from '@/repositories/campRepository';
-import { archiveZoneRpc, upsertZoneRpc } from '@/repositories/adminRepository';
+import {
+  archiveZoneRpc,
+  clearAdminOccupancyRpc,
+  upsertZoneRpc,
+} from '@/repositories/adminRepository';
+import type { ClearOccupancyInput } from '@/schemas/validation';
 import type { DeskId, ZoneKind } from '@/types/domain';
 
 async function requireAdmin() {
@@ -65,5 +70,36 @@ export async function archiveAdminZoneServer(zoneId: string) {
     adminUserId: admin.userId,
     campId: camp.id,
     zoneId,
+  });
+}
+
+export async function clearAdminOccupancyServer(input: ClearOccupancyInput) {
+  const [admin, camp] = await Promise.all([requireAdmin(), getActiveCamp()]);
+
+  if (input.mode === 'zones') {
+    return clearAdminOccupancyRpc({
+      adminUserId: admin.userId,
+      campId: camp.id,
+      mode: 'zones',
+      zoneIds: input.zoneIds,
+    });
+  }
+
+  if (input.mode === 'groups') {
+    return clearAdminOccupancyRpc({
+      adminUserId: admin.userId,
+      campId: camp.id,
+      mode: 'groups',
+      zoneId: input.zoneId,
+      groupIds: input.groupIds,
+    });
+  }
+
+  return clearAdminOccupancyRpc({
+    adminUserId: admin.userId,
+    campId: camp.id,
+    mode: 'slots',
+    zoneId: input.zoneId,
+    slotIds: input.slotIds,
   });
 }

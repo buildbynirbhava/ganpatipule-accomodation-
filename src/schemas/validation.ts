@@ -64,3 +64,31 @@ export const updateMapPositionSchema = z.object({
   left: z.number().int().min(10).max(1040),
   top: z.number().int().min(10).max(700),
 });
+
+export const clearOccupancySchema = z.discriminatedUnion('mode', [
+  z.object({
+    mode: z.literal('zones'),
+    zoneIds: z
+      .array(z.string().trim().min(1))
+      .min(1, 'Select at least one tent or dormitory.')
+      .max(200),
+  }),
+  z.object({
+    mode: z.literal('groups'),
+    zoneId: z.string().trim().min(1, 'Zone ID is required.'),
+    groupIds: z
+      .array(z.string().uuid('Invalid group identifier.'))
+      .min(1, 'Select at least one representative group.')
+      .max(500),
+  }),
+  z.object({
+    mode: z.literal('slots'),
+    zoneId: z.string().trim().min(1, 'Zone ID is required.'),
+    slotIds: z
+      .array(z.string().uuid('Invalid bed slot identifier.'))
+      .min(1, 'Select at least one bed.')
+      .max(2000),
+  }),
+]);
+
+export type ClearOccupancyInput = z.infer<typeof clearOccupancySchema>;

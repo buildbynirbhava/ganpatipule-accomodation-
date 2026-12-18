@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getDeskObj, isForeignDorm } from '@/features/desks/constants';
 import { getSlotDisplayLabel } from '@/features/accommodation/slots';
@@ -88,6 +88,7 @@ export function VolunteerWorkspaceClient({
   const tagSelectRef = useRef<HTMLSelectElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
   const ctaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     applyDeskThemeVars(snapshot.activeDeskId);
@@ -112,41 +113,52 @@ export function VolunteerWorkspaceClient({
   }, []);
 
   const refreshWorkspace = useCallback(async () => {
-    try {
-      const res = await fetch('/api/volunteer/workspace', { cache: 'no-store' });
-      const data = await res.json();
-
-      if (res.status === 401) {
-        if (data.revokedByTakeover) {
-          const title = encodeURIComponent(
-            data.notificationTitle ?? 'Desk Logged Out'
-          );
-          const body = encodeURIComponent(
-            data.notificationMessage ??
-              'Another operator has entered this desk. You have been logged out from this desk.'
-          );
-          router.replace(`/?toastTitle=${title}&toastBody=${body}`);
-        } else {
-          router.replace('/volunteer');
-        }
-        return;
-      }
-
-      if (!res.ok) return;
-
-      const nextSnapshot = data as VolunteerWorkspaceSnapshot;
-      setSnapshot(nextSnapshot);
-
-      setSelectedSlotKeys((prev) => {
-        const zSlots = nextSnapshot.slotsByZone[currentZoneId] ?? [];
-        const availSet = new Set(
-          zSlots.filter((s) => s.status === 'available').map((s) => s.slotKey)
-        );
-        return prev.filter((k) => availSet.has(k));
-      });
-    } catch {
-      // Transient network errors will recover on next realtime event / online
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
     }
+
+    const req = (async () => {
+      try {
+        const res = await fetch('/api/volunteer/workspace', { cache: 'no-store' });
+        const data = await res.json();
+
+        if (res.status === 401) {
+          if (data.revokedByTakeover) {
+            const title = encodeURIComponent(
+              data.notificationTitle ?? 'Desk Logged Out'
+            );
+            const body = encodeURIComponent(
+              data.notificationMessage ??
+                'Another operator has entered this desk. You have been logged out from this desk.'
+            );
+            router.replace(`/?toastTitle=${title}&toastBody=${body}`);
+          } else {
+            router.replace('/volunteer');
+          }
+          return;
+        }
+
+        if (!res.ok) return;
+
+        const nextSnapshot = data as VolunteerWorkspaceSnapshot;
+        setSnapshot(nextSnapshot);
+
+        setSelectedSlotKeys((prev) => {
+          const zSlots = nextSnapshot.slotsByZone[currentZoneId] ?? [];
+          const availSet = new Set(
+            zSlots.filter((s) => s.status === 'available').map((s) => s.slotKey)
+          );
+          return prev.filter((k) => availSet.has(k));
+        });
+      } catch {
+        // Transient network errors will recover on next realtime event / online
+      } finally {
+        refreshInFlightRef.current = null;
+      }
+    })();
+
+    refreshInFlightRef.current = req;
+    return req;
   }, [currentZoneId, router]);
 
   const connectionState = useRealtimeSync({
@@ -166,7 +178,10 @@ export function VolunteerWorkspaceClient({
     snapshot.zones.find((z) => z.deskId === snapshot.activeDeskId) ??
     snapshot.zones[0];
 
-  const zoneSlots = currentZone ? snapshot.slotsByZone[currentZone.id] ?? [] : [];
+  const zoneSlots = useMemo(
+    () => (currentZone ? snapshot.slotsByZone[currentZone.id] ?? [] : []),
+    [currentZone, snapshot.slotsByZone]
+  );
   const activeDesk = getDeskObj(snapshot.activeDeskId);
   const zoneDesk = currentZone ? getDeskObj(currentZone.deskId) : activeDesk;
   const isEditable = currentZone ? currentZone.deskId === snapshot.activeDeskId : false;
@@ -174,43 +189,44 @@ export function VolunteerWorkspaceClient({
     ? computeZoneOccupancyStats(currentZone, zoneSlots)
     : null;
 
-  function handleSelectZone(zoneId: string) {
-    setCurrentZoneId(zoneId);
-    setSelectedSlotKeys([]);
-    setAllocError(null);
-    setAllocSheetOpen(false);
-    if (bedMatrixRef.current) {
-      bedMatrixRef.current.scrollTop = 0;
-    }
-    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }
+  const handleCloseDrawer = useCallback(() => setDrawerOpen(false), []);
 
-  function handleJumpToActiveDesk() {
+  const handleSelectZone = useCallback(
+    (zoneId: string) => {
+      setCurrentZoneId(zoneId);
+      setSelectedSlotKeys([]);
+      setAllocError(null);
+      setAllocSheetOpen(false);
+      if (bedMatrixRef.current) {
+        bedMatrixRef.current.scrollTop = 0;
+      }
+      if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    []
+  );
+
+  const handleSwitchView = useCallback((mode: 'terminal' | 'map') => {
+    setViewMode(mode);
+    setAllocSheetOpen(false);
+  }, []);
+
+  const handleJumpToActiveDesk = useCallback(() => {
     const first = snapshot.zones.find((z) => z.deskId === snapshot.activeDeskId);
     if (first) {
       handleSelectZone(first.id);
     }
-  }
+  }, [snapshot.zones, snapshot.activeDeskId, handleSelectZone]);
 
-  async function handleGoHomepage() {
+  const handleGoHomepage = useCallback(async () => {
     try {
       await fetch('/api/workstations/leave', { method: 'POST', keepalive: true });
     } catch {
       // Proceed to homepage even if network fails
     }
     window.location.assign('/');
-  }
-
-  async function handleSwitchDesk() {
-    try {
-      await fetch('/api/workstations/leave', { method: 'POST', keepalive: true });
-    } catch {
-      // Proceed to desk gate even if network fails
-    }
-    window.location.assign('/volunteer');
-  }
+  }, []);
 
   function handleAutoSelect() {
     if (!currentZone || !isEditable) return;
@@ -235,67 +251,73 @@ export function VolunteerWorkspaceClient({
     }
   }
 
-  function handleSlotClick(slotKey: string) {
-    if (!currentZone) return;
-    const slot = zoneSlots.find((s) => s.slotKey === slotKey);
-    if (!slot) return;
+  const handleSlotClick = useCallback(
+    (slotKey: string) => {
+      if (!currentZone) return;
+      const slot = zoneSlots.find((s) => s.slotKey === slotKey);
+      if (!slot) return;
 
-    if (!isEditable) {
-      showToast(
-        'Non-Editable Section',
-        `${currentZone.name} (${zoneDesk.label}) is view-only from ${activeDesk.label}.`,
-        false
-      );
-      return;
-    }
-
-    if (slot.status === 'occupied') {
-      setReleaseError(null);
-      setPendingReleaseSlot(slot);
-      return;
-    }
-
-    setSelectedSlotKeys((prev) =>
-      prev.includes(slotKey)
-        ? prev.filter((k) => k !== slotKey)
-        : [...prev, slotKey]
-    );
-  }
-
-  function handleToggleWholeBunk(bunkIndex: number) {
-    if (!currentZone || !isEditable || !isForeignDorm(currentZone.deskId, currentZone.kind)) {
-      return;
-    }
-
-    const lowerKey = `L-${bunkIndex}`;
-    const upperKey = `U-${bunkIndex}`;
-    const lowerSlot = zoneSlots.find((s) => s.slotKey === lowerKey);
-    const upperSlot = zoneSlots.find((s) => s.slotKey === upperKey);
-
-    const availKeys: string[] = [];
-    if (lowerSlot?.status === 'available') availKeys.push(lowerKey);
-    if (upperSlot?.status === 'available') availKeys.push(upperKey);
-
-    if (availKeys.length === 0) {
-      setAllocError(
-        `No available beds on Bunk ${bunkIndex} (L${bunkIndex} / U${bunkIndex}).`
-      );
-      return;
-    }
-
-    setAllocError(null);
-    setSelectedSlotKeys((prev) => {
-      const allSelected = availKeys.every((k) => prev.includes(k));
-      if (allSelected) {
-        return prev.filter((k) => !availKeys.includes(k));
+      if (!isEditable) {
+        showToast(
+          'Non-Editable Section',
+          `${currentZone.name} (${zoneDesk.label}) is view-only from ${activeDesk.label}.`,
+          false
+        );
+        return;
       }
-      const next = [...prev];
-      for (const k of availKeys) {
-        if (!next.includes(k)) next.push(k);
+
+      if (slot.status === 'occupied') {
+        setReleaseError(null);
+        setPendingReleaseSlot(slot);
+        return;
       }
-      return next;
-    });
-  }
+
+      setSelectedSlotKeys((prev) =>
+        prev.includes(slotKey)
+          ? prev.filter((k) => k !== slotKey)
+          : [...prev, slotKey]
+      );
+    },
+    [currentZone, zoneSlots, isEditable, showToast, zoneDesk.label, activeDesk.label]
+  );
+
+  const handleToggleWholeBunk = useCallback(
+    (bunkIndex: number) => {
+      if (!currentZone || !isEditable || !isForeignDorm(currentZone.deskId, currentZone.kind)) {
+        return;
+      }
+
+      const lowerKey = `L-${bunkIndex}`;
+      const upperKey = `U-${bunkIndex}`;
+      const lowerSlot = zoneSlots.find((s) => s.slotKey === lowerKey);
+      const upperSlot = zoneSlots.find((s) => s.slotKey === upperKey);
+
+      const availKeys: string[] = [];
+      if (lowerSlot?.status === 'available') availKeys.push(lowerKey);
+      if (upperSlot?.status === 'available') availKeys.push(upperKey);
+
+      if (availKeys.length === 0) {
+        setAllocError(
+          `No available beds on Bunk ${bunkIndex} (L${bunkIndex} / U${bunkIndex}).`
+        );
+        return;
+      }
+
+      setAllocError(null);
+      setSelectedSlotKeys((prev) => {
+        const allSelected = availKeys.every((k) => prev.includes(k));
+        if (allSelected) {
+          return prev.filter((k) => !availKeys.includes(k));
+        }
+        const next = [...prev];
+        for (const k of availKeys) {
+          if (!next.includes(k)) next.push(k);
+        }
+        return next;
+      });
+    },
+    [currentZone, isEditable, zoneSlots]
+  );
 
   async function handleConfirmAllocation() {
     if (!currentZone || !isEditable) return;
@@ -544,13 +566,9 @@ export function VolunteerWorkspaceClient({
           slotsByZone={snapshot.slotsByZone}
           connectionState={connectionState}
           isDrawerOpen={drawerOpen}
-          onCloseDrawer={() => setDrawerOpen(false)}
+          onCloseDrawer={handleCloseDrawer}
           onSelectZone={handleSelectZone}
-          onSwitchView={(mode) => {
-            setViewMode(mode);
-            setAllocSheetOpen(false);
-          }}
-          onSwitchDesk={handleSwitchDesk}
+          onSwitchView={handleSwitchView}
           onGoHomepage={handleGoHomepage}
         />
 
@@ -585,7 +603,7 @@ export function VolunteerWorkspaceClient({
                       currentZone.kind === 'dorm' ? 'Dormitory' : 'Tent'
                     } • ${capSummary}`}
                   </span>
-                  <span className="mobile-switch-desk-btn">
+                  <span className="mobile-only-subtitle">
                     {zoneDesk.id === activeDesk.id
                       ? `${activeDesk.label} • ${stats.freeTotal}/${stats.total} Free`
                       : `Active: ${activeDesk.label} • Viewing ${zoneDesk.label} (${stats.freeTotal}/${stats.total} Free)`}

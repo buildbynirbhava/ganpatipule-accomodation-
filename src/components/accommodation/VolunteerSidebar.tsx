@@ -1,5 +1,6 @@
 'use client';
 
+import { memo, useMemo } from 'react';
 import { DESKS, getDeskObj } from '@/features/desks/constants';
 import { computeZoneOccupancyStats } from '@/features/occupancy/stats';
 import type { RealtimeConnectionState } from '@/hooks/useRealtimeSync';
@@ -16,11 +17,10 @@ interface VolunteerSidebarProps {
   onCloseDrawer: () => void;
   onSelectZone: (zoneId: string) => void;
   onSwitchView: (mode: 'terminal' | 'map') => void;
-  onSwitchDesk: () => void;
   onGoHomepage: () => void;
 }
 
-export function VolunteerSidebar({
+export const VolunteerSidebar = memo(function VolunteerSidebar({
   activeDeskId,
   currentZoneId,
   viewMode,
@@ -31,11 +31,21 @@ export function VolunteerSidebar({
   onCloseDrawer,
   onSelectZone,
   onSwitchView,
-  onSwitchDesk,
   onGoHomepage,
 }: VolunteerSidebarProps) {
   const activeDesk = getDeskObj(activeDeskId);
-  const orderedDesks = [activeDesk, ...DESKS.filter((d) => d.id !== activeDeskId)];
+  const orderedDesks = useMemo(
+    () => [activeDesk, ...DESKS.filter((d) => d.id !== activeDeskId)],
+    [activeDesk, activeDeskId]
+  );
+
+  const freeByZone = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const z of zones) {
+      counts[z.id] = computeZoneOccupancyStats(z, slotsByZone[z.id] ?? []).freeTotal;
+    }
+    return counts;
+  }, [zones, slotsByZone]);
 
   const dotClass =
     connectionState === 'connected'
@@ -138,10 +148,7 @@ export function VolunteerSidebar({
                 </div>
 
                 {deskZones.map((z) => {
-                  const stats = computeZoneOccupancyStats(
-                    z,
-                    slotsByZone[z.id] ?? []
-                  );
+                  const freeCount = freeByZone[z.id] ?? 0;
                   return (
                     <button
                       key={z.id}
@@ -155,7 +162,7 @@ export function VolunteerSidebar({
                       }}
                     >
                       <span>{z.name}</span>
-                      <span className="badge">{stats.freeTotal} free</span>
+                      <span className="badge">{freeCount} free</span>
                     </button>
                   );
                 })}
@@ -176,15 +183,8 @@ export function VolunteerSidebar({
           >
             Go to Homepage
           </button>
-          <button
-            type="button"
-            className="back-link-btn mobile-switch-desk-btn"
-            onClick={onSwitchDesk}
-          >
-            Switch Desk
-          </button>
         </div>
       </aside>
     </>
   );
-}
+});
