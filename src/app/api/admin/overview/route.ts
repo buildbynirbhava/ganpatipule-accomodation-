@@ -3,6 +3,8 @@ import { getVerifiedAdminSession } from '@/lib/auth/adminAuth';
 import { getAdminDashboardSnapshot } from '@/services/workspaceQueryService';
 import { handleApiError } from '@/lib/utils/apiResponse';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   try {
     const admin = await getVerifiedAdminSession();
@@ -11,7 +13,9 @@ export async function GET() {
     }
 
     const snapshot = await getAdminDashboardSnapshot(admin);
-    return NextResponse.json(snapshot);
+    return NextResponse.json(snapshot, {
+      headers: { 'Cache-Control': 'no-store, max-age=0' },
+    });
   } catch (err) {
     return handleApiError(err);
   }

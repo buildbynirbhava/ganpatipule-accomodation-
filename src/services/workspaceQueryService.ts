@@ -1,4 +1,5 @@
 import 'server-only';
+import { isForeignDorm } from '@/features/desks/constants';
 import {
   getCampSnapshotBundle,
   type RawAssignmentWithGroupRow,
@@ -68,6 +69,22 @@ function buildSlotsByZone(
   return slotsByZone;
 }
 
+function normalizeZonesWithSlots(
+  zones: ZoneRecord[],
+  slotsByZone: Record<string, SleepingSlotView[]>
+): ZoneRecord[] {
+  return zones.map((z) => {
+    if (
+      isForeignDorm(z.deskId, z.kind) &&
+      z.capacity > 0 &&
+      (slotsByZone[z.id]?.length ?? 0) === 0
+    ) {
+      return { ...z, capacity: 0 };
+    }
+    return z;
+  });
+}
+
 export async function getDeskGateSnapshot(
   currentWorkstationId?: string | null
 ): Promise<DeskGateSnapshot> {
@@ -84,11 +101,12 @@ export async function getDeskGateSnapshot(
     bundle.statuses,
     []
   );
+  const zones = normalizeZonesWithSlots(bundle.zones, slotsByZone);
 
   return {
     campId: bundle.camp.id,
     campName: bundle.camp.name,
-    zones: bundle.zones,
+    zones,
     slotsByZone,
     deskPresence: bundle.deskPresence,
   };
@@ -110,6 +128,7 @@ export async function getVolunteerWorkspaceSnapshot(
     bundle.statuses,
     bundle.assignments
   );
+  const zones = normalizeZonesWithSlots(bundle.zones, slotsByZone);
 
   return {
     campId: bundle.camp.id,
@@ -117,7 +136,7 @@ export async function getVolunteerWorkspaceSnapshot(
     activeDeskId: session.deskId,
     workstationId: session.workstationId,
     deviceName: session.deviceName,
-    zones: bundle.zones,
+    zones,
     slotsByZone,
     mapPositions: bundle.mapPositions,
     deskPresence: bundle.deskPresence,
@@ -140,9 +159,10 @@ export async function getAdminDashboardSnapshot(
     bundle.statuses,
     bundle.assignments
   );
+  const zones = normalizeZonesWithSlots(bundle.zones, slotsByZone);
   const representativesByZone: Record<string, RepresentativeSummary[]> = {};
 
-  for (const z of bundle.zones) {
+  for (const z of zones) {
     const groupMap = new Map<string, RepresentativeSummary>();
     const zoneSlots = slotsByZone[z.id] ?? [];
     const slotById = new Map(zoneSlots.map((s) => [s.id, s]));
@@ -174,7 +194,7 @@ export async function getAdminDashboardSnapshot(
     campId: bundle.camp.id,
     campName: bundle.camp.name,
     adminEmail: admin.email,
-    zones: bundle.zones,
+    zones,
     slotsByZone,
     representativesByZone,
     deskPresence: bundle.deskPresence,

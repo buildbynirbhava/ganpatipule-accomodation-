@@ -369,6 +369,11 @@ export function AdminZoneEditor({
             Click Save on a row to apply changes to Volunteer &amp; Map views
           </span>
         </div>
+        {errorMsg ? (
+          <div className="error-inline-box" style={{ marginTop: '12px' }}>
+            {errorMsg}
+          </div>
+        ) : null}
         <div className="table-wrap">
           <table>
             <thead>

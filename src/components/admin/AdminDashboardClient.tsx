@@ -19,9 +19,12 @@ export function AdminDashboardClient({
   const [detailZoneId, setDetailZoneId] = useState<string | null>(null);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
 
-  const refreshAdminSnapshot = useCallback(async () => {
+  const refreshAdminSnapshot = useCallback(async (forceFresh = false) => {
     if (refreshInFlightRef.current) {
-      return refreshInFlightRef.current;
+      if (!forceFresh) {
+        return refreshInFlightRef.current;
+      }
+      await refreshInFlightRef.current.catch(() => {});
     }
 
     const req = (async () => {
@@ -45,10 +48,14 @@ export function AdminDashboardClient({
     return req;
   }, []);
 
+  const handleRealtimeSync = useCallback(() => {
+    void refreshAdminSnapshot(false);
+  }, [refreshAdminSnapshot]);
+
   useRealtimeSync({
     channelName: 'admin-dashboard-live',
     tables: ['bed_slot_status', 'zones', 'sleeping_slots', 'desk_presence'],
-    onSyncNeeded: refreshAdminSnapshot,
+    onSyncNeeded: handleRealtimeSync,
   });
 
   // Prevent browser Back/Forward cache (bfcache) from restoring stale Admin UI without auth check
@@ -126,7 +133,7 @@ export function AdminDashboardClient({
               setDetailZoneId(null);
               setSubpanel('data');
             }}
-            onRefresh={refreshAdminSnapshot}
+            onRefresh={() => refreshAdminSnapshot(true)}
           />
         ) : subpanel === 'detail' && detailZone ? (
           <AdminTentDetail
@@ -137,7 +144,7 @@ export function AdminDashboardClient({
               setDetailZoneId(null);
               setSubpanel('data');
             }}
-            onRefresh={refreshAdminSnapshot}
+            onRefresh={() => refreshAdminSnapshot(true)}
           />
         ) : (
           <AdminOverviewGrid
@@ -152,7 +159,7 @@ export function AdminDashboardClient({
               setDetailZoneId(null);
               setSubpanel('edit');
             }}
-            onRefresh={refreshAdminSnapshot}
+            onRefresh={() => refreshAdminSnapshot(true)}
           />
         )}
       </div>

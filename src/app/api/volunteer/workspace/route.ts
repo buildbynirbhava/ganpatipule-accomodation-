@@ -4,6 +4,8 @@ import { getVolunteerWorkspaceSnapshot } from '@/services/workspaceQueryService'
 import { DESK_SESSION_COOKIE } from '@/lib/auth/workstationCookie';
 import { handleApiError } from '@/lib/utils/apiResponse';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   try {
     const validation = await validateCurrentWorkstationSession();
@@ -22,7 +24,9 @@ export async function GET() {
     }
 
     const snapshot = await getVolunteerWorkspaceSnapshot(validation.session);
-    return NextResponse.json(snapshot);
+    return NextResponse.json(snapshot, {
+      headers: { 'Cache-Control': 'no-store, max-age=0' },
+    });
   } catch (err) {
     return handleApiError(err);
   }

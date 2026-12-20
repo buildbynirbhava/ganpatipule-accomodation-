@@ -15,7 +15,9 @@ export async function upsertZoneRpc(params: {
   capacity: number;
 }): Promise<{ zone_id: string; is_new: boolean }> {
   const db = getSupabaseServiceClient();
-  const { data, error } = await db.rpc('upsert_zone_atomic', {
+  const isFd = isForeignDorm(params.deskId, params.kind);
+
+  let { data, error } = await db.rpc('upsert_zone_atomic', {
     p_admin_user_id: params.adminUserId,
     p_camp_id: params.campId,
     p_zone_id: params.zoneId,
@@ -26,35 +28,54 @@ export async function upsertZoneRpc(params: {
     p_capacity: params.capacity,
   });
 
+  let usedZeroFallback = false;
+
+  // If DB still has old CHECK (capacity >= 1), create/update with capacity=1 first
+  // and deactivate all slots below so active slots = 0 (representing 0 total beds).
+  if (
+    error &&
+    isFd &&
+    params.capacity === 0 &&
+    (error.message.includes('zones_capacity_check') ||
+      error.message.includes('violates check constraint'))
+  ) {
+    const retry = await db.rpc('upsert_zone_atomic', {
+      p_admin_user_id: params.adminUserId,
+      p_camp_id: params.campId,
+      p_zone_id: params.zoneId,
+      p_name: params.name,
+      p_desk_id: params.deskId,
+      p_kind: params.kind,
+      p_bunk_count: params.bunkCount,
+      p_capacity: 1,
+    });
+    data = retry.data;
+    error = retry.error;
+    usedZeroFallback = !error;
+  }
+
   if (error) {
-    if (
-      params.capacity === 0 &&
-      (error.message.includes('zones_capacity_check') ||
-        error.message.includes('violates check constraint'))
-    ) {
-      throw new Error(
-        'Database migration 007_allow_zero_foreign_dorm_capacity.sql must be applied in Supabase SQL Editor to save 0 beds on Foreign Dormitories.'
-      );
-    }
     throw new Error(error.message);
   }
 
   const res = data as { zone_id: string; is_new: boolean };
 
-  // Safeguard for live DB before migration 007_allow_zero_foreign_dorm_capacity.sql is run:
-  // If old upsert_zone_atomic clamped capacity to >= bunks * 2, enforce exact foreign-dorm capacity & slots here.
-  if (isForeignDorm(params.deskId, params.kind)) {
+  // Synchronize exact Foreign Dormitory bed count & active slots (0, partial e.g. 4 with 53 bunks, or > bunks*2)
+  // even if migration 007_allow_zero_foreign_dorm_capacity.sql has not been applied in Supabase yet.
+  if (isFd) {
     const { data: savedZone } = await db
       .from('zones')
       .select('capacity, bunk_count')
       .eq('id', res.zone_id)
       .maybeSingle();
 
-    if (
-      savedZone &&
-      (savedZone.capacity !== params.capacity ||
-        savedZone.bunk_count !== params.bunkCount)
-    ) {
+    const needsSync =
+      usedZeroFallback ||
+      (savedZone &&
+        (savedZone.capacity !== params.capacity ||
+          savedZone.bunk_count !== params.bunkCount));
+
+    if (needsSync) {
       const layout = computeZoneSlotLayout(
         params.deskId,
         params.kind,
@@ -97,11 +118,19 @@ export async function upsertZoneRpc(params: {
           (capUpdateErr.message.includes('zones_capacity_check') ||
             capUpdateErr.message.includes('violates check constraint'))
         ) {
-          throw new Error(
-            'Database migration 007_allow_zero_foreign_dorm_capacity.sql must be applied in Supabase SQL Editor to save 0 beds on Foreign Dormitories.'
-          );
+          // Persist minimum DB constraint capacity=1 while setting 0 active sleeping slots
+          const { error: fallbackCapErr } = await db
+            .from('zones')
+            .update({
+              bunk_count: layout.bunkCount,
+              capacity: 1,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', res.zone_id);
+          if (fallbackCapErr) throw new Error(fallbackCapErr.message);
+        } else {
+          throw new Error(capUpdateErr.message);
         }
-        throw new Error(capUpdateErr.message);
       }
 
       const { data: existingSlots, error: slotsFetchErr } = await db
@@ -116,15 +145,19 @@ export async function upsertZoneRpc(params: {
         .map((s) => s.id);
 
       if (slotsToDeactivate.length > 0) {
-        await db
+        const { error: deactivateErr } = await db
           .from('sleeping_slots')
           .update({ is_active: false })
           .in('id', slotsToDeactivate);
 
-        await db
+        if (deactivateErr) throw new Error(deactivateErr.message);
+
+        const { error: statusDeleteErr } = await db
           .from('bed_slot_status')
           .delete()
           .in('slot_id', slotsToDeactivate);
+
+        if (statusDeleteErr) throw new Error(statusDeleteErr.message);
       }
 
       if (layout.slots.length > 0) {
@@ -170,7 +203,10 @@ export async function upsertZoneRpc(params: {
           }));
 
         if (missingStatusRows.length > 0) {
-          await db.from('bed_slot_status').insert(missingStatusRows);
+          const { error: insertStatusErr } = await db
+            .from('bed_slot_status')
+            .insert(missingStatusRows);
+          if (insertStatusErr) throw new Error(insertStatusErr.message);
         }
       }
     }
