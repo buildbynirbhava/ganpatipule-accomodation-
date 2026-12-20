@@ -24,7 +24,18 @@ export async function upsertZoneRpc(params: {
     p_capacity: params.capacity,
   });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (
+      params.capacity === 0 &&
+      (error.message.includes('zones_capacity_check') ||
+        error.message.includes('violates check constraint'))
+    ) {
+      throw new Error(
+        'Database migration 007_allow_zero_foreign_dorm_capacity.sql must be applied in Supabase SQL Editor to save 0 beds on Foreign Dormitories.'
+      );
+    }
+    throw new Error(error.message);
+  }
   return data as { zone_id: string; is_new: boolean };
 }
 

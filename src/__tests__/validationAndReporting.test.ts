@@ -69,6 +69,46 @@ describe('validation schemas', () => {
         capacity: 0,
       }).success
     ).toBe(false);
+
+    expect(
+      upsertZoneSchema.safeParse({
+        name: 'St. Thomas',
+        deskId: 'foreign-male',
+        kind: 'dorm',
+        bunkCount: 0,
+        capacity: 0,
+      }).success
+    ).toBe(true);
+
+    expect(
+      upsertZoneSchema.safeParse({
+        name: 'Mother Mary',
+        deskId: 'foreign-female',
+        kind: 'dorm',
+        bunkCount: 0,
+        capacity: 0,
+      }).success
+    ).toBe(true);
+
+    expect(
+      upsertZoneSchema.safeParse({
+        name: 'Tent 21',
+        deskId: 'foreign-male',
+        kind: 'tent',
+        bunkCount: 0,
+        capacity: 0,
+      }).success
+    ).toBe(false);
+
+    expect(
+      upsertZoneSchema.safeParse({
+        name: 'Indian Dorm',
+        deskId: 'indian-male',
+        kind: 'dorm',
+        bunkCount: 0,
+        capacity: 0,
+      }).success
+    ).toBe(false);
   });
 
   it('validates admin bulk and particular occupancy clear payloads', () => {

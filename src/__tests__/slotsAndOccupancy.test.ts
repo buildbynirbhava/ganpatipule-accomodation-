@@ -65,6 +65,15 @@ describe('computeZoneSlotLayout', () => {
     expect(layout.floorCount).toBe(0);
     expect(layout.slots).toHaveLength(40);
   });
+
+  it('supports 0 bunks and 0 beds for foreign dormitories', () => {
+    const layout = computeZoneSlotLayout('foreign-female', 'dorm', 0, 0);
+    expect(layout.total).toBe(0);
+    expect(layout.bunkCount).toBe(0);
+    expect(layout.bunkBedsCount).toBe(0);
+    expect(layout.floorCount).toBe(0);
+    expect(layout.slots).toHaveLength(0);
+  });
 });
 
 describe('computeZoneOccupancyStats', () => {
@@ -114,6 +123,33 @@ describe('computeZoneOccupancyStats', () => {
       floorCount: 2,
       occFloor: 1,
       freeFloor: 1,
+    });
+  });
+
+  it('computes 0 stats cleanly for 0-capacity foreign dorms', () => {
+    const zone: ZoneRecord = {
+      id: 'z-dorm-zero',
+      campId: 'camp-1',
+      deskId: 'foreign-male',
+      name: 'St. Thomas',
+      kind: 'dorm',
+      bunkCount: 0,
+      capacity: 0,
+      displayOrder: 24,
+    };
+
+    const stats = computeZoneOccupancyStats(zone, []);
+    expect(stats).toEqual({
+      total: 0,
+      freeTotal: 0,
+      occTotal: 0,
+      bunkCount: 0,
+      bunkBedsCount: 0,
+      occBunk: 0,
+      freeBunk: 0,
+      floorCount: 0,
+      occFloor: 0,
+      freeFloor: 0,
     });
   });
 });

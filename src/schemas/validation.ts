@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isForeignDorm } from '@/features/desks/constants';
 
 export const deskIdSchema = z.enum([
   'indian-female',
@@ -51,13 +52,23 @@ export const releaseBedSchema = z.object({
   reason: releaseReasonSchema,
 });
 
-export const upsertZoneSchema = z.object({
-  name: z.string().trim().min(1, 'Zone name cannot be empty.').max(80),
-  deskId: deskIdSchema,
-  kind: zoneKindSchema,
-  bunkCount: z.number().int().min(0).max(500).default(0),
-  capacity: z.number().int().min(1).max(2000),
-});
+export const upsertZoneSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Zone name cannot be empty.').max(80),
+    deskId: deskIdSchema,
+    kind: zoneKindSchema,
+    bunkCount: z.number().int().min(0).max(500).default(0),
+    capacity: z.number().int().min(0).max(2000),
+  })
+  .superRefine((data, ctx) => {
+    if (!isForeignDorm(data.deskId, data.kind) && data.capacity < 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['capacity'],
+        message: 'Total beds must be at least 1 for tents and non-foreign sections.',
+      });
+    }
+  });
 
 export const updateMapPositionSchema = z.object({
   zoneId: z.string().trim().min(1),
