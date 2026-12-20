@@ -59,17 +59,20 @@ describe('computeZoneSlotLayout', () => {
     });
   });
 
-  it('clamps foreign dorm total capacity to at least bunks * 2', () => {
-    const layout = computeZoneSlotLayout('foreign-male', 'dorm', 20, 10);
-    expect(layout.total).toBe(40);
+  it('supports partial active beds without forcing bunks * 2 (e.g. 53 bunks with 4 beds)', () => {
+    const layout = computeZoneSlotLayout('foreign-male', 'dorm', 53, 4);
+    expect(layout.total).toBe(4);
+    expect(layout.bunkCount).toBe(53);
+    expect(layout.bunkBedsCount).toBe(4);
     expect(layout.floorCount).toBe(0);
-    expect(layout.slots).toHaveLength(40);
+    expect(layout.slots).toHaveLength(4);
+    expect(layout.slots.map((s) => s.slotKey)).toEqual(['L-1', 'U-1', 'L-2', 'U-2']);
   });
 
-  it('supports 0 bunks and 0 beds for foreign dormitories', () => {
-    const layout = computeZoneSlotLayout('foreign-female', 'dorm', 0, 0);
+  it('supports 0 beds even when bunks exist (e.g. 53 bunks with 0 beds)', () => {
+    const layout = computeZoneSlotLayout('foreign-male', 'dorm', 53, 0);
     expect(layout.total).toBe(0);
-    expect(layout.bunkCount).toBe(0);
+    expect(layout.bunkCount).toBe(53);
     expect(layout.bunkBedsCount).toBe(0);
     expect(layout.floorCount).toBe(0);
     expect(layout.slots).toHaveLength(0);
@@ -126,27 +129,44 @@ describe('computeZoneOccupancyStats', () => {
     });
   });
 
-  it('computes 0 stats cleanly for 0-capacity foreign dorms', () => {
-    const zone: ZoneRecord = {
+  it('computes 0 and partial stats accurately when bunks = 53 and capacity = 0 or 4', () => {
+    const zeroZone: ZoneRecord = {
       id: 'z-dorm-zero',
       campId: 'camp-1',
       deskId: 'foreign-male',
       name: 'St. Thomas',
       kind: 'dorm',
-      bunkCount: 0,
+      bunkCount: 53,
       capacity: 0,
       displayOrder: 24,
     };
 
-    const stats = computeZoneOccupancyStats(zone, []);
-    expect(stats).toEqual({
+    expect(computeZoneOccupancyStats(zeroZone, [])).toEqual({
       total: 0,
       freeTotal: 0,
       occTotal: 0,
-      bunkCount: 0,
+      bunkCount: 53,
       bunkBedsCount: 0,
       occBunk: 0,
       freeBunk: 0,
+      floorCount: 0,
+      occFloor: 0,
+      freeFloor: 0,
+    });
+
+    const partialZone: ZoneRecord = {
+      ...zeroZone,
+      capacity: 4,
+    };
+
+    expect(computeZoneOccupancyStats(partialZone, [])).toEqual({
+      total: 4,
+      freeTotal: 4,
+      occTotal: 0,
+      bunkCount: 53,
+      bunkBedsCount: 4,
+      occBunk: 0,
+      freeBunk: 4,
       floorCount: 0,
       occFloor: 0,
       freeFloor: 0,

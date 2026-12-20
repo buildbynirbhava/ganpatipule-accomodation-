@@ -97,9 +97,7 @@ export function AdminZoneEditor({
     setAdding(true);
 
     const bunkCount = newIsForeignDorm ? Math.max(0, parsedBunks) : 0;
-    const finalCap = newIsForeignDorm
-      ? Math.max(parsedCap, bunkCount * 2)
-      : parsedCap;
+    const finalCap = parsedCap;
 
     try {
       const res = await fetch('/api/admin/zones', {
@@ -152,7 +150,7 @@ export function AdminZoneEditor({
     }
 
     const bunkCount = willBeFd ? Math.max(0, parsedBunks) : 0;
-    const finalCap = willBeFd ? Math.max(parsedCap, bunkCount * 2) : parsedCap;
+    const finalCap = parsedCap;
 
     setErrorMsg(null);
     setSavingZoneId(zoneId);
@@ -415,10 +413,10 @@ export function AdminZoneEditor({
                   const parsedCap = parseNonNegativeInt(draft.capacityInput) ?? minCap;
                   const previewBunks = canEditBunks ? Math.max(0, parsedBunks) : 0;
                   const previewTotal = canEditBunks
-                    ? Math.max(parsedCap, previewBunks * 2)
+                    ? Math.max(0, parsedCap)
                     : Math.max(1, parsedCap);
                   const previewFloorCount = canEditBunks
-                    ? previewTotal - previewBunks * 2
+                    ? Math.max(0, previewTotal - previewBunks * 2)
                     : 0;
                   const isFlashed = savedFlashId === zone.id;
 

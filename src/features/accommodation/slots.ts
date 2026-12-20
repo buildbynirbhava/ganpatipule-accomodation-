@@ -26,14 +26,20 @@ export function computeZoneSlotLayout(
   capacityInput: number
 ): ZoneSlotLayout {
   if (isForeignDorm(deskId, kind)) {
-    const bunks = Math.max(0, Math.floor(bunkCountInput || 0));
-    const bunkBedsCount = bunks * 2;
-    const total = Math.max(bunkBedsCount, Math.floor(capacityInput || bunkBedsCount));
-    const floorCount = total - bunkBedsCount;
+    const bunks = Math.max(
+      0,
+      Math.floor(Number.isFinite(bunkCountInput) ? bunkCountInput : 0)
+    );
+    const maxBunkCapacity = bunks * 2;
+    const rawCap = Number.isFinite(capacityInput) ? capacityInput : maxBunkCapacity;
+    const total = Math.max(0, Math.floor(rawCap));
+    const activeBunkBeds = Math.min(total, maxBunkCapacity);
+    const floorCount = Math.max(0, total - maxBunkCapacity);
     const slots: GeneratedSlotDescriptor[] = [];
     let sortOrder = 0;
 
     for (let k = 1; k <= bunks; k++) {
+      if (slots.length >= activeBunkBeds) break;
       sortOrder += 1;
       slots.push({
         slotKey: `L-${k}`,
@@ -44,6 +50,7 @@ export function computeZoneSlotLayout(
         floorNumber: null,
         sortOrder,
       });
+      if (slots.length >= activeBunkBeds) break;
       sortOrder += 1;
       slots.push({
         slotKey: `U-${k}`,
@@ -70,7 +77,13 @@ export function computeZoneSlotLayout(
       });
     }
 
-    return { slots, bunkCount: bunks, bunkBedsCount, floorCount, total };
+    return {
+      slots,
+      bunkCount: bunks,
+      bunkBedsCount: activeBunkBeds,
+      floorCount,
+      total,
+    };
   }
 
   const total = Math.max(1, Math.floor(capacityInput || 30));

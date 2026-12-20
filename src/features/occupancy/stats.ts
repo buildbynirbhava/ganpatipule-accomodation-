@@ -7,17 +7,26 @@ export function computeZoneOccupancyStats(
 ): ZoneOccupancyStats {
   const foreignDorm = isForeignDorm(zone.deskId, zone.kind);
   const bunkCount = foreignDorm ? Math.max(0, zone.bunkCount) : 0;
-  const bunkBedsCount = bunkCount * 2;
+  const maxBunkCapacity = bunkCount * 2;
   const total = foreignDorm
-    ? Math.max(bunkBedsCount, zone.capacity)
+    ? Math.max(0, zone.capacity)
     : Math.max(1, zone.capacity);
-  const floorCount = foreignDorm ? total - bunkBedsCount : total;
+  const effectiveTotal = slots.length > 0 ? slots.length : total;
 
+  let slotBunkCount = 0;
+  let slotFloorCount = 0;
   let occTotal = 0;
   let occBunk = 0;
   let occFloor = 0;
 
   for (const slot of slots) {
+    if (foreignDorm) {
+      if (slot.tier === 'lower' || slot.tier === 'upper') {
+        slotBunkCount += 1;
+      } else {
+        slotFloorCount += 1;
+      }
+    }
     if (slot.status === 'occupied') {
       occTotal += 1;
       if (slot.tier === 'lower' || slot.tier === 'upper') {
@@ -28,7 +37,17 @@ export function computeZoneOccupancyStats(
     }
   }
 
-  const effectiveTotal = slots.length > 0 ? slots.length : total;
+  const bunkBedsCount = foreignDorm
+    ? slots.length > 0
+      ? slotBunkCount
+      : Math.min(effectiveTotal, maxBunkCapacity)
+    : 0;
+  const floorCount = foreignDorm
+    ? slots.length > 0
+      ? slotFloorCount
+      : Math.max(0, effectiveTotal - maxBunkCapacity)
+    : effectiveTotal;
+
   const freeTotal = Math.max(0, effectiveTotal - occTotal);
   const freeBunk = Math.max(0, bunkBedsCount - occBunk);
   const freeFloor = foreignDorm ? Math.max(0, floorCount - occFloor) : freeTotal;
