@@ -6,7 +6,10 @@ import {
   updateMapPositionSchema,
   upsertZoneSchema,
 } from '@/schemas/validation';
-import { buildSpreadsheetXml } from '@/features/reporting/excel';
+import {
+  buildSpreadsheetXml,
+  exportTentSummaryExcel,
+} from '@/features/reporting/excel';
 
 describe('validation schemas', () => {
   it('validates group bed allocation payloads', () => {
@@ -165,5 +168,26 @@ describe('Excel XML export', () => {
     expect(xml).toContain('ss:Name="Tent &amp; 01"');
     expect(xml).toContain('<Data ss:Type="String">Tent &lt;1&gt;</Data>');
     expect(xml).toContain('<Data ss:Type="String">A &amp; B</Data>');
+  });
+
+  it('builds 5-column Tent Summary headers and numeric cells cleanly', () => {
+    expect(typeof exportTentSummaryExcel).toBe('function');
+    const xml = buildSpreadsheetXml(
+      'Tent Summary',
+      ['Section', 'Zone', 'Total Beds', 'Allocated', 'Remaining'],
+      [
+        ['Indian Female', 'Tent 01', 30, 10, 20],
+        ['Foreign Male', 'Dormitory M1', 100, 25, 75],
+      ]
+    );
+    expect(xml).toContain('ss:Name="Tent Summary"');
+    expect(xml).toContain('<Data ss:Type="String">Section</Data>');
+    expect(xml).toContain('<Data ss:Type="String">Zone</Data>');
+    expect(xml).toContain('<Data ss:Type="String">Total Beds</Data>');
+    expect(xml).toContain('<Data ss:Type="String">Allocated</Data>');
+    expect(xml).toContain('<Data ss:Type="String">Remaining</Data>');
+    expect(xml).toContain('<Data ss:Type="Number">100</Data>');
+    expect(xml).toContain('<Data ss:Type="Number">25</Data>');
+    expect(xml).toContain('<Data ss:Type="Number">75</Data>');
   });
 });

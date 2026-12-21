@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { DESKS, isForeignDorm } from '@/features/desks/constants';
 import { computeZoneOccupancyStats } from '@/features/occupancy/stats';
+import { exportTentSummaryExcel } from '@/features/reporting/excel';
 import type { DeskId, SleepingSlotView, ZoneKind, ZoneRecord } from '@/types/domain';
 
 interface AdminZoneEditorProps {
@@ -36,6 +37,7 @@ export function AdminZoneEditor({
   const [newDeskId, setNewDeskId] = useState<DeskId>('indian-female');
   const [newKind, setNewKind] = useState<ZoneKind>('tent');
   const [newBunksInput, setNewBunksInput] = useState('0');
+  const [newFloorInput, setNewFloorInput] = useState('0');
   const [newCapInput, setNewCapInput] = useState('30');
   const [adding, setAdding] = useState(false);
 
@@ -70,11 +72,18 @@ export function AdminZoneEditor({
 
     if (!willBeFd) {
       setNewBunksInput('0');
+      setNewFloorInput('0');
       if (parsedCap < 1) {
         setNewCapInput('30');
       }
-    } else if (parsedBunks < 0) {
-      setNewBunksInput('0');
+    } else {
+      const b = Math.max(0, parsedBunks);
+      const f = Math.max(0, parseNonNegativeInt(newFloorInput) ?? 0);
+      setNewBunksInput(String(b));
+      setNewFloorInput(String(f));
+      if (b === 0 && f === 0 && parsedCap === 30) {
+        setNewCapInput('30');
+      }
     }
   }
 
@@ -120,6 +129,7 @@ export function AdminZoneEditor({
 
       setNewName('');
       setNewBunksInput('0');
+      setNewFloorInput('0');
       setNewCapInput(newIsForeignDorm ? '0' : '30');
       await onRefresh();
     } catch {
@@ -219,13 +229,22 @@ export function AdminZoneEditor({
             beds starting after the last bunk, and click Save on each row to sync.
           </p>
         </div>
-        <button
-          type="button"
-          className="cta-blue"
-          onClick={onSwitchToDataOverview}
-        >
-          Check Tent Data →
-        </button>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="cta-excel"
+            onClick={() => exportTentSummaryExcel(zones, slotsByZone)}
+          >
+            ⬇ Tent Summary (Excel)
+          </button>
+          <button
+            type="button"
+            className="cta-blue"
+            onClick={onSwitchToDataOverview}
+          >
+            Check Tent Data →
+          </button>
+        </div>
       </div>
 
       {errorMsg ? (
@@ -302,12 +321,53 @@ export function AdminZoneEditor({
                 }
                 const val = parseNonNegativeInt(raw);
                 if (val !== null) {
-                  setNewBunksInput(String(Math.min(500, val)));
+                  const clamped = Math.min(500, val);
+                  const floorVal = parseNonNegativeInt(newFloorInput) ?? 0;
+                  setNewBunksInput(String(clamped));
+                  setNewCapInput(String(clamped * 2 + floorVal));
                 }
               }}
               onBlur={() => {
-                const val = parseNonNegativeInt(newBunksInput) ?? 0;
-                setNewBunksInput(String(Math.max(0, Math.min(500, val))));
+                const val = Math.max(
+                  0,
+                  Math.min(500, parseNonNegativeInt(newBunksInput) ?? 0)
+                );
+                setNewBunksInput(String(val));
+              }}
+            />
+          </div>
+          <div style={{ opacity: newIsForeignDorm ? 1 : 0.45 }}>
+            <label className="field-label" htmlFor="newZoneFloorBeds">
+              Floor Beds
+            </label>
+            <input
+              type="number"
+              className="input-ctrl"
+              id="newZoneFloorBeds"
+              value={newIsForeignDorm ? newFloorInput : '0'}
+              min={0}
+              max={2000}
+              disabled={!newIsForeignDorm}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === '') {
+                  setNewFloorInput('');
+                  return;
+                }
+                const val = parseNonNegativeInt(raw);
+                if (val !== null) {
+                  const clamped = Math.min(2000, val);
+                  const bunksVal = parseNonNegativeInt(newBunksInput) ?? 0;
+                  setNewFloorInput(String(clamped));
+                  setNewCapInput(String(bunksVal * 2 + clamped));
+                }
+              }}
+              onBlur={() => {
+                const val = Math.max(
+                  0,
+                  Math.min(2000, parseNonNegativeInt(newFloorInput) ?? 0)
+                );
+                setNewFloorInput(String(val));
               }}
             />
           </div>
@@ -331,7 +391,12 @@ export function AdminZoneEditor({
                 const val = parseNonNegativeInt(raw);
                 if (val !== null) {
                   const minCap = newIsForeignDorm ? 0 : 1;
-                  setNewCapInput(String(Math.max(minCap, Math.min(2000, val))));
+                  const clamped = Math.max(minCap, Math.min(2000, val));
+                  setNewCapInput(String(clamped));
+                  if (newIsForeignDorm) {
+                    const bunksVal = parseNonNegativeInt(newBunksInput) ?? 0;
+                    setNewFloorInput(String(Math.max(0, clamped - bunksVal * 2)));
+                  }
                 }
               }}
               onBlur={() => {
@@ -340,6 +405,10 @@ export function AdminZoneEditor({
                 const normalized =
                   val === null ? minCap : Math.max(minCap, Math.min(2000, val));
                 setNewCapInput(String(normalized));
+                if (newIsForeignDorm) {
+                  const bunksVal = parseNonNegativeInt(newBunksInput) ?? 0;
+                  setNewFloorInput(String(Math.max(0, normalized - bunksVal * 2)));
+                }
               }}
             />
           </div>
@@ -515,11 +584,18 @@ export function AdminZoneEditor({
                             }
                             const val = parseNonNegativeInt(raw);
                             if (val !== null) {
+                              const nextBunks = Math.min(500, val);
+                              const prevFloor = Math.max(
+                                0,
+                                (parseNonNegativeInt(draft.capacityInput) ?? 0) -
+                                  previewBunks * 2
+                              );
                               setDrafts((prev) => ({
                                 ...prev,
                                 [zone.id]: {
                                   ...draft,
-                                  bunkCountInput: String(Math.min(500, val)),
+                                  bunkCountInput: String(nextBunks),
+                                  capacityInput: String(nextBunks * 2 + prevFloor),
                                 },
                               }));
                             }
@@ -583,14 +659,40 @@ export function AdminZoneEditor({
                       </td>
                       <td>
                         {canEditBunks ? (
-                          previewFloorCount > 0 ? (
-                            <>
-                              <strong>{previewFloorCount}</strong>{' '}
-                              {`(${previewBunks + 1}–${previewBunks + previewFloorCount})`}
-                            </>
-                          ) : (
-                            <strong>0</strong>
-                          )
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <input
+                              type="number"
+                              className="inline-num"
+                              aria-label={`Floor beds for ${draft.name}`}
+                              value={previewFloorCount}
+                              min={0}
+                              max={2000}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const nextFloor =
+                                  raw === ''
+                                    ? 0
+                                    : Math.max(
+                                        0,
+                                        Math.min(2000, parseNonNegativeInt(raw) ?? 0)
+                                      );
+                                setDrafts((prev) => ({
+                                  ...prev,
+                                  [zone.id]: {
+                                    ...draft,
+                                    capacityInput: String(
+                                      previewBunks * 2 + nextFloor
+                                    ),
+                                  },
+                                }));
+                              }}
+                            />
+                            {previewFloorCount > 0 ? (
+                              <span style={{ fontSize: '0.75rem', color: '#475569', whiteSpace: 'nowrap' }}>
+                                {`(${previewBunks + 1}–${previewBunks + previewFloorCount})`}
+                              </span>
+                            ) : null}
+                          </div>
                         ) : (
                           '—'
                         )}

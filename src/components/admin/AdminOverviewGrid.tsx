@@ -3,7 +3,10 @@
 import { useMemo, useState } from 'react';
 import { DESKS, isForeignDorm } from '@/features/desks/constants';
 import { computeZoneOccupancyStats } from '@/features/occupancy/stats';
-import { exportAllZonesExcel } from '@/features/reporting/excel';
+import {
+  exportAllZonesExcel,
+  exportTentSummaryExcel,
+} from '@/features/reporting/excel';
 import { AdminClearOccupancyModal } from '@/components/modals/AdminClearOccupancyModal';
 import type {
   DeskId,
@@ -172,6 +175,14 @@ export function AdminOverviewGrid({
           </p>
         </div>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="cta-excel"
+            id="downloadTentSummaryExcelBtn"
+            onClick={() => exportTentSummaryExcel(zones, slotsByZone)}
+          >
+            ⬇ Tent Summary (Excel)
+          </button>
           <button
             type="button"
             className="cta-excel"

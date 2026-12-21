@@ -165,3 +165,35 @@ export function exportAllZonesExcel(
     rows
   );
 }
+
+export function exportTentSummaryExcel(
+  zones: ZoneRecord[],
+  slotsByZone: Record<string, SleepingSlotView[]>
+): void {
+  const headers = [
+    'Section',
+    'Zone',
+    'Total Beds',
+    'Allocated',
+    'Remaining',
+  ];
+
+  const rows: Array<Array<string | number>> = zones.map((z) => {
+    const desk = getDeskObj(z.deskId);
+    const stats = computeZoneOccupancyStats(z, slotsByZone[z.id] ?? []);
+    return [
+      desk.label,
+      z.name,
+      stats.total,
+      stats.occTotal,
+      stats.freeTotal,
+    ];
+  });
+
+  downloadSpreadsheetWorkbook(
+    'ganpatipule-seminar-tent-summary.xls',
+    'Tent Summary',
+    headers,
+    rows
+  );
+}
