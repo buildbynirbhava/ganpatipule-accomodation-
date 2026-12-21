@@ -12,6 +12,7 @@ export async function upsertZoneRpc(params: {
   deskId: DeskId;
   kind: ZoneKind;
   bunkCount: number;
+  floorCount?: number;
   capacity: number;
 }): Promise<{ zone_id: string; is_new: boolean }> {
   const db = getSupabaseServiceClient();
@@ -71,6 +72,7 @@ export async function upsertZoneRpc(params: {
 
     const needsSync =
       usedZeroFallback ||
+      params.floorCount !== undefined ||
       (savedZone &&
         (savedZone.capacity !== params.capacity ||
           savedZone.bunk_count !== params.bunkCount));
@@ -80,7 +82,8 @@ export async function upsertZoneRpc(params: {
         params.deskId,
         params.kind,
         params.bunkCount,
-        params.capacity
+        params.capacity,
+        params.floorCount
       );
       const expectedKeys = new Set(layout.slots.map((s) => s.slotKey));
 

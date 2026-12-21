@@ -22,6 +22,7 @@ export async function createAdminZoneServer(params: {
   deskId: DeskId;
   kind: ZoneKind;
   bunkCount: number;
+  floorCount?: number;
   capacity: number;
 }) {
   const admin = await requireAdmin();
@@ -35,6 +36,7 @@ export async function createAdminZoneServer(params: {
     deskId: params.deskId,
     kind: params.kind,
     bunkCount: params.bunkCount,
+    floorCount: params.floorCount,
     capacity: params.capacity,
   });
 }
@@ -45,6 +47,7 @@ export async function updateAdminZoneServer(params: {
   deskId: DeskId;
   kind: ZoneKind;
   bunkCount: number;
+  floorCount?: number;
   capacity: number;
 }) {
   const admin = await requireAdmin();
@@ -58,6 +61,7 @@ export async function updateAdminZoneServer(params: {
     deskId: params.deskId,
     kind: params.kind,
     bunkCount: params.bunkCount,
+    floorCount: params.floorCount,
     capacity: params.capacity,
   });
 }

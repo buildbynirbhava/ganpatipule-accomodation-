@@ -68,6 +68,7 @@ export const upsertZoneSchema = z
     deskId: deskIdSchema,
     kind: zoneKindSchema,
     bunkCount: z.number().int().min(0).max(500).default(0),
+    floorCount: z.number().int().min(0).max(2000).optional(),
     capacity: z.number().int().min(0).max(2000),
   })
   .superRefine((data, ctx) => {

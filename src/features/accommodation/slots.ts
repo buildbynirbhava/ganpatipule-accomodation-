@@ -23,7 +23,8 @@ export function computeZoneSlotLayout(
   deskId: DeskId,
   kind: ZoneKind,
   bunkCountInput: number,
-  capacityInput: number
+  capacityInput: number,
+  floorCountInput?: number
 ): ZoneSlotLayout {
   if (isForeignDorm(deskId, kind)) {
     const bunks = Math.max(
@@ -33,34 +34,45 @@ export function computeZoneSlotLayout(
     const maxBunkCapacity = bunks * 2;
     const rawCap = Number.isFinite(capacityInput) ? capacityInput : maxBunkCapacity;
     const total = Math.max(0, Math.floor(rawCap));
-    const activeBunkBeds = Math.min(total, maxBunkCapacity);
-    const floorCount = Math.max(0, total - maxBunkCapacity);
+    const hasExplicitFloor =
+      floorCountInput !== undefined && Number.isFinite(floorCountInput);
+    const floorCount = hasExplicitFloor
+      ? Math.max(0, Math.min(total, Math.floor(floorCountInput)))
+      : Math.max(0, total - maxBunkCapacity);
+    const activeBunkBeds = hasExplicitFloor
+      ? Math.max(0, total - floorCount)
+      : Math.min(total, maxBunkCapacity);
     const slots: GeneratedSlotDescriptor[] = [];
     let sortOrder = 0;
 
-    for (let k = 1; k <= bunks; k++) {
-      if (slots.length >= activeBunkBeds) break;
+    let bunkIdx = 0;
+    let createdBunkBeds = 0;
+    while (createdBunkBeds < activeBunkBeds) {
+      bunkIdx += 1;
       sortOrder += 1;
       slots.push({
-        slotKey: `L-${k}`,
-        label: `L${k}`,
-        shortNum: `L${k}`,
+        slotKey: `L-${bunkIdx}`,
+        label: `L${bunkIdx}`,
+        shortNum: `L${bunkIdx}`,
         tier: 'lower',
-        bunkIndex: k,
+        bunkIndex: bunkIdx,
         floorNumber: null,
         sortOrder,
       });
-      if (slots.length >= activeBunkBeds) break;
+      createdBunkBeds += 1;
+      if (createdBunkBeds >= activeBunkBeds) break;
+
       sortOrder += 1;
       slots.push({
-        slotKey: `U-${k}`,
-        label: `U${k}`,
-        shortNum: `U${k}`,
+        slotKey: `U-${bunkIdx}`,
+        label: `U${bunkIdx}`,
+        shortNum: `U${bunkIdx}`,
         tier: 'upper',
-        bunkIndex: k,
+        bunkIndex: bunkIdx,
         floorNumber: null,
         sortOrder,
       });
+      createdBunkBeds += 1;
     }
 
     for (let f = 0; f < floorCount; f++) {

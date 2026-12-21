@@ -77,6 +77,31 @@ describe('computeZoneSlotLayout', () => {
     expect(layout.floorCount).toBe(0);
     expect(layout.slots).toHaveLength(0);
   });
+
+  it('supports explicit bunk beds + floor beds without multiplying bunks by 2', () => {
+    const layout = computeZoneSlotLayout('foreign-male', 'dorm', 53, 14, 10);
+    expect(layout.total).toBe(14);
+    expect(layout.bunkCount).toBe(53);
+    expect(layout.bunkBedsCount).toBe(4);
+    expect(layout.floorCount).toBe(10);
+    expect(layout.slots).toHaveLength(14);
+    expect(layout.slots.slice(0, 4).map((s) => s.slotKey)).toEqual([
+      'L-1',
+      'U-1',
+      'L-2',
+      'U-2',
+    ]);
+    expect(layout.slots[4]).toMatchObject({
+      slotKey: 'F-54',
+      label: 'Floor 54',
+      tier: 'floor',
+    });
+    expect(layout.slots[13]).toMatchObject({
+      slotKey: 'F-63',
+      label: 'Floor 63',
+      tier: 'floor',
+    });
+  });
 });
 
 describe('computeZoneOccupancyStats', () => {
