@@ -1,7 +1,7 @@
 'use client';
 
 import type { RefObject } from 'react';
-import { GROUP_CATEGORIES, getDeskObj } from '@/features/desks/constants';
+import { getDeskObj } from '@/features/desks/constants';
 import { getSlotDisplayLabel } from '@/features/accommodation/slots';
 import type { DeskId, SleepingSlotView, ZoneRecord } from '@/types/domain';
 
@@ -13,24 +13,15 @@ interface AllocationActionPanelProps {
   isEditable: boolean;
   selectedSlotKeys: string[];
   groupSize: number;
-  repName: string;
-  repId: string;
-  category: string;
   submitting: boolean;
   confirmedCta: boolean;
   errorMsg: string | null;
   isMobileSheetOpen: boolean;
   onCloseMobileSheet: () => void;
   groupInputRef: RefObject<HTMLInputElement | null>;
-  nameInputRef: RefObject<HTMLInputElement | null>;
-  idInputRef: RefObject<HTMLInputElement | null>;
-  tagSelectRef: RefObject<HTMLSelectElement | null>;
   confirmBtnRef: RefObject<HTMLButtonElement | null>;
   onGroupSizeChange: (val: number) => void;
   onAutoSelect: () => void;
-  onRepNameChange: (val: string) => void;
-  onRepIdChange: (val: string) => void;
-  onCategoryChange: (val: string) => void;
   onConfirmAllocation: () => void;
 }
 
@@ -42,24 +33,15 @@ export function AllocationActionPanel({
   isEditable,
   selectedSlotKeys,
   groupSize,
-  repName,
-  repId,
-  category,
   submitting,
   confirmedCta,
   errorMsg,
   isMobileSheetOpen,
   onCloseMobileSheet,
   groupInputRef,
-  nameInputRef,
-  idInputRef,
-  tagSelectRef,
   confirmBtnRef,
   onGroupSizeChange,
   onAutoSelect,
-  onRepNameChange,
-  onRepIdChange,
-  onCategoryChange,
   onConfirmAllocation,
 }: AllocationActionPanelProps) {
   const activeDesk = getDeskObj(activeDeskId);
@@ -157,8 +139,8 @@ export function AllocationActionPanel({
                     if (e.key === 'Enter') {
                       e.preventDefault();
                       onAutoSelect();
-                      if (nameInputRef.current && !nameInputRef.current.disabled) {
-                        setTimeout(() => nameInputRef.current?.focus(), 0);
+                      if (confirmBtnRef.current && !confirmBtnRef.current.disabled) {
+                        setTimeout(() => confirmBtnRef.current?.focus(), 0);
                       }
                     }
                   }}
@@ -186,91 +168,6 @@ export function AllocationActionPanel({
             <div className="group-avail-hint" id="groupAvailHint">
               {`${freeCount} free in ${zone.name}`}
             </div>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="repNameInput">
-              Representative Name (Enter → ID)
-            </label>
-            <input
-              ref={nameInputRef}
-              type="text"
-              className="form-control"
-              id="repNameInput"
-              placeholder="Enter representative name"
-              disabled={!isEditable}
-              value={repName}
-              onChange={(e) => onRepNameChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  if (idInputRef.current && !idInputRef.current.disabled) {
-                    idInputRef.current.focus();
-                  }
-                }
-              }}
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="repIdInput">
-              ID / Phone Number (Enter → Category)
-            </label>
-            <input
-              ref={idInputRef}
-              type="text"
-              className="form-control"
-              id="repIdInput"
-              placeholder="Enter ID or phone"
-              disabled={!isEditable}
-              value={repId}
-              onChange={(e) => onRepIdChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  if (tagSelectRef.current && !tagSelectRef.current.disabled) {
-                    tagSelectRef.current.focus();
-                  }
-                }
-              }}
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="repTagSelect">
-              Group Category (Enter → Confirm)
-            </label>
-            <select
-              ref={tagSelectRef}
-              className="form-control"
-              id="repTagSelect"
-              disabled={!isEditable}
-              value={category}
-              onChange={(e) => onCategoryChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  if (
-                    selectedSlotKeys.length > 0 &&
-                    repName.trim().length > 0 &&
-                    repId.trim().length > 0
-                  ) {
-                    onConfirmAllocation();
-                  } else if (
-                    confirmBtnRef.current &&
-                    !confirmBtnRef.current.disabled
-                  ) {
-                    confirmBtnRef.current.focus();
-                  }
-                }
-              }}
-            >
-              {GROUP_CATEGORIES.map((cat) => (
-                <option key={cat.value} value={cat.value}>
-                  {cat.label}
-                </option>
-              ))}
-            </select>
           </div>
 
           {errorMsg ? <div className="error-inline-box">{errorMsg}</div> : null}

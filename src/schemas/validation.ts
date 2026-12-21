@@ -41,9 +41,19 @@ export const enterDeskSchema = z.object({
 export const allocateBedsSchema = z.object({
   zoneId: z.string().trim().min(1, 'Zone ID is required.'),
   slotKeys: z.array(z.string().trim().min(1)).min(1, 'Select at least one available bed.'),
-  repName: z.string().trim().min(1, 'Representative Name is required.').max(120),
-  repId: z.string().trim().min(1, 'ID / Phone Number is required.').max(80),
-  category: groupCategorySchema,
+  repName: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : 'Walk-In Group')),
+  repId: z
+    .string()
+    .trim()
+    .max(80)
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : '—')),
+  category: groupCategorySchema.optional().default('Standard Group'),
 });
 
 export const releaseBedSchema = z.object({

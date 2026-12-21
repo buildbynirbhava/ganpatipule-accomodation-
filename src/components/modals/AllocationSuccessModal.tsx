@@ -4,9 +4,9 @@ import { useEffect, useRef } from 'react';
 
 export interface AllocationSuccessSummary {
   zoneName: string;
-  repName: string;
-  repId: string;
-  tag: string;
+  repName?: string;
+  repId?: string;
+  tag?: string;
   bedLabels: string[];
   timestamp: string;
 }
@@ -55,12 +55,21 @@ export function AllocationSuccessModal({
         </p>
         {summary ? (
           <div className="alloc-success-card" id="allocationSuccessDetails">
-            <strong>Representative:</strong> {summary.repName} ({summary.repId})
-            <br />
+            {summary.repName ? (
+              <>
+                <strong>Representative:</strong> {summary.repName}
+                {summary.repId ? ` (${summary.repId})` : ''}
+                <br />
+              </>
+            ) : null}
             <strong>Zone:</strong> {summary.zoneName}
             <br />
-            <strong>Category:</strong> {summary.tag}
-            <br />
+            {summary.tag ? (
+              <>
+                <strong>Category:</strong> {summary.tag}
+                <br />
+              </>
+            ) : null}
             <strong>Beds Confirmed ({summary.bedLabels.length}):</strong>{' '}
             {summary.bedLabels.join(', ')}
             <br />

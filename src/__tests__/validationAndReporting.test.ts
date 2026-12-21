@@ -19,6 +19,17 @@ describe('validation schemas', () => {
     });
     expect(ok.success).toBe(true);
 
+    const okMinimal = allocateBedsSchema.safeParse({
+      zoneId: 'z-tent-1',
+      slotKeys: ['S-1', 'S-2'],
+    });
+    expect(okMinimal.success).toBe(true);
+    if (okMinimal.success) {
+      expect(okMinimal.data.repName).toBe('Walk-In Group');
+      expect(okMinimal.data.repId).toBe('—');
+      expect(okMinimal.data.category).toBe('Standard Group');
+    }
+
     const emptySlots = allocateBedsSchema.safeParse({
       zoneId: 'z-tent-1',
       slotKeys: [],

@@ -67,9 +67,6 @@ export function VolunteerWorkspaceClient({
   const [searchQuery, setSearchQuery] = useState('');
 
   const [groupSize, setGroupSize] = useState(10);
-  const [repName, setRepName] = useState('');
-  const [repId, setRepId] = useState('');
-  const [category, setCategory] = useState('Standard Group');
   const [allocSubmitting, setAllocSubmitting] = useState(false);
   const [confirmedCta, setConfirmedCta] = useState(false);
   const [allocError, setAllocError] = useState<string | null>(null);
@@ -83,9 +80,6 @@ export function VolunteerWorkspaceClient({
 
   const bedMatrixRef = useRef<HTMLDivElement>(null);
   const groupInputRef = useRef<HTMLInputElement>(null);
-  const nameInputRef = useRef<HTMLInputElement>(null);
-  const idInputRef = useRef<HTMLInputElement>(null);
-  const tagSelectRef = useRef<HTMLSelectElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
   const ctaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
@@ -327,18 +321,6 @@ export function VolunteerWorkspaceClient({
       groupInputRef.current?.focus();
       return;
     }
-    const trimmedName = repName.trim();
-    const trimmedId = repId.trim();
-    if (!trimmedName) {
-      setAllocError('Please enter Representative Name.');
-      nameInputRef.current?.focus();
-      return;
-    }
-    if (!trimmedId) {
-      setAllocError('Please enter ID / Phone Number.');
-      idInputRef.current?.focus();
-      return;
-    }
 
     setAllocSubmitting(true);
     setAllocError(null);
@@ -350,9 +332,6 @@ export function VolunteerWorkspaceClient({
         body: JSON.stringify({
           zoneId: currentZone.id,
           slotKeys: selectedSlotKeys,
-          repName: trimmedName,
-          repId: trimmedId,
-          category,
         }),
       });
       const data = await res.json();
@@ -384,9 +363,9 @@ export function VolunteerWorkspaceClient({
                   ...s,
                   status: 'occupied',
                   changeTag: null,
-                  repName: trimmedName,
-                  repId: trimmedId,
-                  tag: category,
+                  repName: 'Walk-In Group',
+                  repId: '—',
+                  tag: 'Standard Group',
                   allocatedAt: allocation.allocatedAt,
                 }
               : s
@@ -395,8 +374,6 @@ export function VolunteerWorkspaceClient({
       }));
 
       setSelectedSlotKeys([]);
-      setRepName('');
-      setRepId('');
       setAllocSheetOpen(false);
 
       setConfirmedCta(true);
@@ -407,15 +384,12 @@ export function VolunteerWorkspaceClient({
         'Bed Allocation Confirmed',
         `${allocation.slotLabels.length} bed(s) (${allocation.slotLabels.join(
           ', '
-        )}) allocated to ${trimmedName} in ${allocation.zoneName}.`,
+        )}) allocated in ${allocation.zoneName}.`,
         true
       );
 
       setSuccessSummary({
         zoneName: allocation.zoneName,
-        repName: trimmedName,
-        repId: trimmedId,
-        tag: category,
         bedLabels: allocation.slotLabels,
         timestamp: allocation.allocatedAt,
       });
@@ -675,24 +649,15 @@ export function VolunteerWorkspaceClient({
                   isEditable={isEditable}
                   selectedSlotKeys={selectedSlotKeys}
                   groupSize={groupSize}
-                  repName={repName}
-                  repId={repId}
-                  category={category}
                   submitting={allocSubmitting}
                   confirmedCta={confirmedCta}
                   errorMsg={allocError}
                   isMobileSheetOpen={allocSheetOpen}
                   onCloseMobileSheet={() => setAllocSheetOpen(false)}
                   groupInputRef={groupInputRef}
-                  nameInputRef={nameInputRef}
-                  idInputRef={idInputRef}
-                  tagSelectRef={tagSelectRef}
                   confirmBtnRef={confirmBtnRef}
                   onGroupSizeChange={setGroupSize}
                   onAutoSelect={handleAutoSelect}
-                  onRepNameChange={setRepName}
-                  onRepIdChange={setRepId}
-                  onCategoryChange={setCategory}
                   onConfirmAllocation={handleConfirmAllocation}
                 />
               </div>
