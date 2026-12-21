@@ -1,5 +1,4 @@
 import 'server-only';
-import { isForeignDorm } from '@/features/desks/constants';
 import {
   getCampSnapshotBundle,
   type RawAssignmentWithGroupRow,
@@ -46,16 +45,20 @@ function buildSlotsByZone(
     const st = statusMap.get(raw.id);
     const assignment = assignmentMap.get(raw.id);
     const group = assignment?.groups ?? null;
+    const seqNum = slotsByZone[raw.zone_id].length + 1;
+    const padded = seqNum < 10 ? `0${seqNum}` : String(seqNum);
+    const displayBed = raw.tier === 'standard' ? raw.label : `B-${padded}`;
+    const displayShort = raw.tier === 'standard' ? raw.short_num : `B-${padded}`;
 
     slotsByZone[raw.zone_id].push({
       id: raw.id,
       zoneId: raw.zone_id,
       slotKey: raw.slot_key,
-      label: raw.label,
-      shortNum: raw.short_num,
-      tier: raw.tier,
-      bunkIndex: raw.bunk_index,
-      floorNumber: raw.floor_number,
+      label: displayBed,
+      shortNum: displayShort,
+      tier: 'standard',
+      bunkIndex: null,
+      floorNumber: raw.tier === 'standard' ? raw.floor_number : seqNum,
       sortOrder: raw.sort_order,
       status: st?.occupancy_status ?? (assignment ? 'occupied' : 'available'),
       changeTag: st?.change_tag ?? null,
@@ -74,11 +77,10 @@ function normalizeZonesWithSlots(
   slotsByZone: Record<string, SleepingSlotView[]>
 ): ZoneRecord[] {
   return zones.map((z) => {
-    if (
-      isForeignDorm(z.deskId, z.kind) &&
-      z.capacity > 0 &&
-      (slotsByZone[z.id]?.length ?? 0) === 0
-    ) {
+    const allowsZero =
+      (z.deskId === 'foreign-female' || z.deskId === 'foreign-male') &&
+      z.kind === 'dorm';
+    if (allowsZero && z.capacity > 0 && (slotsByZone[z.id]?.length ?? 0) === 0) {
       return { ...z, capacity: 0 };
     }
     return z;

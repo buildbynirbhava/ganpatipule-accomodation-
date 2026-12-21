@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { isForeignDorm } from '@/features/desks/constants';
 
 export const deskIdSchema = z.enum([
   'indian-female',
@@ -72,7 +71,10 @@ export const upsertZoneSchema = z
     capacity: z.number().int().min(0).max(2000),
   })
   .superRefine((data, ctx) => {
-    if (!isForeignDorm(data.deskId, data.kind) && data.capacity < 1) {
+    const allowsZero =
+      (data.deskId === 'foreign-female' || data.deskId === 'foreign-male') &&
+      data.kind === 'dorm';
+    if (!allowsZero && data.capacity < 1) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['capacity'],

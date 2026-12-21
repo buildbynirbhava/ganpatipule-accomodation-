@@ -1,4 +1,4 @@
-import { getDeskObj, isForeignDorm } from '@/features/desks/constants';
+import { getDeskObj } from '@/features/desks/constants';
 import { computeZoneOccupancyStats } from '@/features/occupancy/stats';
 import type { RepresentativeSummary, SleepingSlotView, ZoneRecord } from '@/types/domain';
 
@@ -102,8 +102,7 @@ export function exportAllZonesExcel(
     'Zone',
     'Total Beds',
     'Remaining Beds',
-    'Bunk Beds Free/Occ',
-    'Floor Beds Free/Occ',
+    'Allocated Beds',
     'Representative Name',
     'ID / Phone',
     'Category',
@@ -116,11 +115,6 @@ export function exportAllZonesExcel(
   for (const z of zones) {
     const desk = getDeskObj(z.deskId);
     const stats = computeZoneOccupancyStats(z, slotsByZone[z.id] ?? []);
-    const foreignDorm = isForeignDorm(z.deskId, z.kind);
-    const bunkInfo = foreignDorm ? `${stats.freeBunk} / ${stats.occBunk}` : '—';
-    const floorInfo = foreignDorm
-      ? `${stats.freeFloor} / ${stats.occFloor}`
-      : `${stats.freeTotal} / ${stats.occTotal}`;
     const reps = repsByZone[z.id] ?? [];
 
     if (reps.length === 0) {
@@ -129,8 +123,7 @@ export function exportAllZonesExcel(
         z.name,
         stats.total,
         stats.freeTotal,
-        bunkInfo,
-        floorInfo,
+        stats.occTotal,
         '—',
         '—',
         '—',
@@ -145,8 +138,7 @@ export function exportAllZonesExcel(
           z.name,
           stats.total,
           stats.freeTotal,
-          bunkInfo,
-          floorInfo,
+          stats.occTotal,
           r.repName,
           r.repId,
           r.tag,

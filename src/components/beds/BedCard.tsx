@@ -31,20 +31,6 @@ export const BedCard = memo(function BedCard({
             : `${slot.label} — Occupied`
           : `${slot.label} — Available`;
 
-  const tierLabel =
-    slot.tier === 'lower'
-      ? `L${slot.bunkIndex}`
-      : slot.tier === 'upper'
-        ? `U${slot.bunkIndex}`
-        : slot.tier === 'floor'
-          ? 'Floor'
-          : '';
-
-  const numDisplay =
-    slot.tier === 'lower' || slot.tier === 'upper'
-      ? String(slot.bunkIndex ?? '')
-      : slot.shortNum;
-
   const statusText = isSelected ? 'Selected' : slot.status;
 
   return (
@@ -55,8 +41,7 @@ export const BedCard = memo(function BedCard({
           title={hoverText}
         />
       ) : null}
-      {tierLabel ? <div className="bunk-tier-tag">{tierLabel}</div> : null}
-      <div className="bed-number">{numDisplay}</div>
+      <div className="bed-number">{slot.shortNum}</div>
       <div className="bed-status">{statusText}</div>
     </div>
   );

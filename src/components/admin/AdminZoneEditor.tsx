@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { DESKS, isForeignDorm } from '@/features/desks/constants';
+import { DESKS } from '@/features/desks/constants';
 import { computeZoneOccupancyStats } from '@/features/occupancy/stats';
 import { exportTentSummaryExcel } from '@/features/reporting/excel';
 import type { DeskId, SleepingSlotView, ZoneKind, ZoneRecord } from '@/types/domain';
@@ -17,9 +17,6 @@ interface RowDraft {
   name: string;
   deskId: DeskId;
   kind: ZoneKind;
-  bunkCountInput: string;
-  bunkBedsInput: string;
-  floorCountInput: string;
   capacityInput: string;
 }
 
@@ -27,6 +24,10 @@ function parseNonNegativeInt(raw: string): number | null {
   const trimmed = raw.trim();
   if (!/^\d+$/.test(trimmed)) return null;
   return parseInt(trimmed, 10);
+}
+
+function allowsZeroCapacity(deskId: DeskId, kind: ZoneKind): boolean {
+  return (deskId === 'foreign-female' || deskId === 'foreign-male') && kind === 'dorm';
 }
 
 export function AdminZoneEditor({
@@ -38,9 +39,6 @@ export function AdminZoneEditor({
   const [newName, setNewName] = useState('');
   const [newDeskId, setNewDeskId] = useState<DeskId>('indian-female');
   const [newKind, setNewKind] = useState<ZoneKind>('tent');
-  const [newBunksInput, setNewBunksInput] = useState('0');
-  const [newBunkBedsInput, setNewBunkBedsInput] = useState('0');
-  const [newFloorInput, setNewFloorInput] = useState('0');
   const [newCapInput, setNewCapInput] = useState('30');
   const [adding, setAdding] = useState(false);
 
@@ -58,49 +56,31 @@ export function AdminZoneEditor({
         name: z.name,
         deskId: z.deskId,
         kind: z.kind,
-        bunkCountInput: String(z.bunkCount),
-        bunkBedsInput: String(st.bunkBedsCount),
-        floorCountInput: String(st.floorCount),
         capacityInput: String(st.total),
       };
     }
     setDrafts(nextDrafts);
   }, [zones, slotsByZone]);
 
-  const newIsForeignDorm = isForeignDorm(newDeskId, newKind);
+  const newAllowsZero = allowsZeroCapacity(newDeskId, newKind);
 
   function handleNewDeskOrKindChange(nextDesk: DeskId, nextKind: ZoneKind) {
     setNewDeskId(nextDesk);
     setNewKind(nextKind);
-    const willBeFd = isForeignDorm(nextDesk, nextKind);
     const parsedCap = parseNonNegativeInt(newCapInput) ?? 0;
-
-    if (!willBeFd) {
-      setNewBunksInput('0');
-      setNewBunkBedsInput('0');
-      setNewFloorInput('0');
-      if (parsedCap < 1) {
-        setNewCapInput('30');
-      }
-    } else {
-      const bb = Math.max(0, parseNonNegativeInt(newBunkBedsInput) ?? 0);
-      const fb = Math.max(0, parseNonNegativeInt(newFloorInput) ?? 0);
-      setNewCapInput(String(bb + fb));
+    if (!allowsZeroCapacity(nextDesk, nextKind) && parsedCap < 1) {
+      setNewCapInput('30');
     }
   }
 
   async function handleAddZone() {
     const trimmed = newName.trim();
-    const minCap = newIsForeignDorm ? 0 : 1;
+    const minCap = newAllowsZero ? 0 : 1;
     const parsedCap = parseNonNegativeInt(newCapInput);
-    const parsedBunks = parseNonNegativeInt(newBunksInput) ?? 0;
-    const parsedFloor = parseNonNegativeInt(newFloorInput) ?? 0;
-    const parsedBunkBeds = parseNonNegativeInt(newBunkBedsInput) ?? 0;
-    const computedCap = newIsForeignDorm ? parsedBunkBeds + parsedFloor : parsedCap;
 
-    if (!trimmed || computedCap === null || computedCap < minCap) {
+    if (!trimmed || parsedCap === null || parsedCap < minCap) {
       setErrorMsg(
-        newIsForeignDorm
+        newAllowsZero
           ? 'Please enter a valid dormitory name and bed count (0 or more).'
           : 'Please enter a valid zone name and bed count (at least 1).'
       );
@@ -110,8 +90,6 @@ export function AdminZoneEditor({
     setErrorMsg(null);
     setAdding(true);
 
-    const bunkCount = newIsForeignDorm ? Math.max(0, parsedBunks) : 0;
-
     try {
       const res = await fetch('/api/admin/zones', {
         method: 'POST',
@@ -120,9 +98,8 @@ export function AdminZoneEditor({
           name: trimmed,
           deskId: newDeskId,
           kind: newKind,
-          bunkCount,
-          ...(newIsForeignDorm ? { floorCount: Math.max(0, parsedFloor) } : {}),
-          capacity: computedCap,
+          bunkCount: 0,
+          capacity: parsedCap,
         }),
       });
       const data = await res.json();
@@ -133,10 +110,7 @@ export function AdminZoneEditor({
       }
 
       setNewName('');
-      setNewBunksInput('0');
-      setNewBunkBedsInput('0');
-      setNewFloorInput('0');
-      setNewCapInput(newIsForeignDorm ? '0' : '30');
+      setNewCapInput(newAllowsZero ? '0' : '30');
       await onRefresh();
     } catch {
       setErrorMsg('Network error while adding zone.');
@@ -155,20 +129,13 @@ export function AdminZoneEditor({
       return;
     }
 
-    const willBeFd = isForeignDorm(draft.deskId, draft.kind);
-    const minCap = willBeFd ? 0 : 1;
+    const minCap = allowsZeroCapacity(draft.deskId, draft.kind) ? 0 : 1;
     const parsedCap = parseNonNegativeInt(draft.capacityInput);
-    const parsedBunks = parseNonNegativeInt(draft.bunkCountInput) ?? 0;
-    const parsedBunkBeds = parseNonNegativeInt(draft.bunkBedsInput) ?? 0;
-    const parsedFloor = parseNonNegativeInt(draft.floorCountInput) ?? 0;
-    const finalCap = willBeFd ? parsedBunkBeds + parsedFloor : parsedCap;
 
-    if (finalCap === null || finalCap < minCap) {
+    if (parsedCap === null || parsedCap < minCap) {
       setErrorMsg(`Total beds must be at least ${minCap}.`);
       return;
     }
-
-    const bunkCount = willBeFd ? Math.max(0, parsedBunks) : 0;
 
     setErrorMsg(null);
     setSavingZoneId(zoneId);
@@ -181,9 +148,8 @@ export function AdminZoneEditor({
           name: trimmed,
           deskId: draft.deskId,
           kind: draft.kind,
-          bunkCount,
-          ...(willBeFd ? { floorCount: Math.max(0, parsedFloor) } : {}),
-          capacity: finalCap,
+          bunkCount: 0,
+          capacity: parsedCap,
         }),
       });
       const data = await res.json();
@@ -232,10 +198,10 @@ export function AdminZoneEditor({
     <div className="admin-subpanel active" id="adminSubpanelEdit">
       <div className="page-banner">
         <div>
-          <h2>Tent, Bunk &amp; Bed Configuration</h2>
+          <h2>Tent &amp; Bed Configuration</h2>
           <p>
-            Add or remove zones, set bunks (each bunk has L1 &amp; U1) plus floor
-            beds starting after the last bunk, and click Save on each row to sync.
+            Add or remove zones, set total beds (B-01, B-02, ...), and click Save
+            on each row to sync.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -309,114 +275,6 @@ export function AdminZoneEditor({
               <option value="dorm">Dormitory</option>
             </select>
           </div>
-          <div
-            id="newZoneBunkWrap"
-            style={{ opacity: newIsForeignDorm ? 1 : 0.45 }}
-          >
-            <label className="field-label">Bunks</label>
-            <input
-              type="number"
-              className="input-ctrl"
-              id="newZoneBunks"
-              value={newIsForeignDorm ? newBunksInput : '0'}
-              min={0}
-              max={500}
-              disabled={!newIsForeignDorm}
-              onChange={(e) => {
-                const raw = e.target.value;
-                if (raw === '') {
-                  setNewBunksInput('');
-                  return;
-                }
-                const val = parseNonNegativeInt(raw);
-                if (val !== null) {
-                  setNewBunksInput(String(Math.min(500, val)));
-                }
-              }}
-              onBlur={() => {
-                const val = Math.max(
-                  0,
-                  Math.min(500, parseNonNegativeInt(newBunksInput) ?? 0)
-                );
-                setNewBunksInput(String(val));
-              }}
-            />
-          </div>
-          {newIsForeignDorm ? (
-            <div>
-              <label className="field-label" htmlFor="newZoneBunkBeds">
-                Bunk Beds
-              </label>
-              <input
-                type="number"
-                className="input-ctrl"
-                id="newZoneBunkBeds"
-                value={newBunkBedsInput}
-                min={0}
-                max={2000}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  if (raw === '') {
-                    setNewBunkBedsInput('');
-                    return;
-                  }
-                  const val = parseNonNegativeInt(raw);
-                  if (val !== null) {
-                    const clamped = Math.min(2000, val);
-                    const floorVal = parseNonNegativeInt(newFloorInput) ?? 0;
-                    setNewBunkBedsInput(String(clamped));
-                    setNewCapInput(String(clamped + floorVal));
-                  }
-                }}
-                onBlur={() => {
-                  const val = Math.max(
-                    0,
-                    Math.min(2000, parseNonNegativeInt(newBunkBedsInput) ?? 0)
-                  );
-                  const floorVal = parseNonNegativeInt(newFloorInput) ?? 0;
-                  setNewBunkBedsInput(String(val));
-                  setNewCapInput(String(val + floorVal));
-                }}
-              />
-            </div>
-          ) : null}
-          <div style={{ opacity: newIsForeignDorm ? 1 : 0.45 }}>
-            <label className="field-label" htmlFor="newZoneFloorBeds">
-              Floor Beds
-            </label>
-            <input
-              type="number"
-              className="input-ctrl"
-              id="newZoneFloorBeds"
-              value={newIsForeignDorm ? newFloorInput : '0'}
-              min={0}
-              max={2000}
-              disabled={!newIsForeignDorm}
-              onChange={(e) => {
-                const raw = e.target.value;
-                if (raw === '') {
-                  setNewFloorInput('');
-                  return;
-                }
-                const val = parseNonNegativeInt(raw);
-                if (val !== null) {
-                  const clamped = Math.min(2000, val);
-                  const bunkBedsVal = parseNonNegativeInt(newBunkBedsInput) ?? 0;
-                  setNewFloorInput(String(clamped));
-                  setNewCapInput(String(bunkBedsVal + clamped));
-                }
-              }}
-              onBlur={() => {
-                const val = Math.max(
-                  0,
-                  Math.min(2000, parseNonNegativeInt(newFloorInput) ?? 0)
-                );
-                const bunkBedsVal = parseNonNegativeInt(newBunkBedsInput) ?? 0;
-                setNewFloorInput(String(val));
-                setNewCapInput(String(bunkBedsVal + val));
-              }}
-            />
-          </div>
           <div>
             <label className="field-label" id="newZoneCapLabel">
               Total Beds
@@ -425,20 +283,10 @@ export function AdminZoneEditor({
               type="number"
               className="input-ctrl"
               id="newZoneCap"
-              value={
-                newIsForeignDorm
-                  ? String(
-                      (parseNonNegativeInt(newBunkBedsInput) ?? 0) +
-                        (parseNonNegativeInt(newFloorInput) ?? 0)
-                    )
-                  : newCapInput
-              }
-              min={newIsForeignDorm ? 0 : 1}
+              value={newCapInput}
+              min={newAllowsZero ? 0 : 1}
               max={2000}
-              readOnly={newIsForeignDorm}
-              style={newIsForeignDorm ? { background: '#f8fafc', fontWeight: 700 } : undefined}
               onChange={(e) => {
-                if (newIsForeignDorm) return;
                 const raw = e.target.value;
                 if (raw === '') {
                   setNewCapInput('');
@@ -446,14 +294,15 @@ export function AdminZoneEditor({
                 }
                 const val = parseNonNegativeInt(raw);
                 if (val !== null) {
-                  setNewCapInput(String(Math.max(1, Math.min(2000, val))));
+                  const minCap = newAllowsZero ? 0 : 1;
+                  setNewCapInput(String(Math.max(minCap, Math.min(2000, val))));
                 }
               }}
               onBlur={() => {
-                if (newIsForeignDorm) return;
+                const minCap = newAllowsZero ? 0 : 1;
                 const val = parseNonNegativeInt(newCapInput);
                 const normalized =
-                  val === null ? 1 : Math.max(1, Math.min(2000, val));
+                  val === null ? minCap : Math.max(minCap, Math.min(2000, val));
                 setNewCapInput(String(normalized));
               }}
             />
@@ -497,9 +346,6 @@ export function AdminZoneEditor({
                 <th>Tent / Dorm Name</th>
                 <th>Section</th>
                 <th>Type</th>
-                <th>Bunks</th>
-                <th>Bunk Beds</th>
-                <th>Floor Beds</th>
                 <th>Total Beds</th>
                 <th>Remaining</th>
                 <th style={{ width: '130px' }}>Actions</th>
@@ -509,7 +355,7 @@ export function AdminZoneEditor({
               {zones.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={10}
+                    colSpan={7}
                     style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}
                   >
                     No zones configured yet. Add your first tent or dormitory above.
@@ -525,21 +371,11 @@ export function AdminZoneEditor({
                     name: zone.name,
                     deskId: zone.deskId,
                     kind: zone.kind,
-                    bunkCountInput: String(zone.bunkCount),
-                    bunkBedsInput: String(stats.bunkBedsCount),
-                    floorCountInput: String(stats.floorCount),
                     capacityInput: String(stats.total),
                   };
-                  const canEditBunks = isForeignDorm(draft.deskId, draft.kind);
-                  const parsedBunks = parseNonNegativeInt(draft.bunkCountInput) ?? 0;
-                  const parsedBunkBeds = parseNonNegativeInt(draft.bunkBedsInput) ?? 0;
-                  const parsedFloor = parseNonNegativeInt(draft.floorCountInput) ?? 0;
-                  const parsedCap = parseNonNegativeInt(draft.capacityInput) ?? 1;
-                  const previewBunks = canEditBunks ? Math.max(0, parsedBunks) : 0;
-                  const previewFloorCount = canEditBunks ? Math.max(0, parsedFloor) : 0;
-                  const previewTotal = canEditBunks
-                    ? Math.max(0, parsedBunkBeds) + previewFloorCount
-                    : Math.max(1, parsedCap);
+                  const minCap = allowsZeroCapacity(draft.deskId, draft.kind)
+                    ? 0
+                    : 1;
                   const isFlashed = savedFlashId === zone.id;
 
                   return (
@@ -566,19 +402,17 @@ export function AdminZoneEditor({
                           value={draft.deskId}
                           onChange={(e) => {
                             const nextDesk = e.target.value as DeskId;
-                            const nextIsFd = isForeignDorm(nextDesk, draft.kind);
-                            const currentCap = parseNonNegativeInt(draft.capacityInput) ?? 0;
+                            const nextMin = allowsZeroCapacity(nextDesk, draft.kind)
+                              ? 0
+                              : 1;
+                            const currentCap =
+                              parseNonNegativeInt(draft.capacityInput) ?? 0;
                             setDrafts((prev) => ({
                               ...prev,
                               [zone.id]: {
                                 ...draft,
                                 deskId: nextDesk,
-                                bunkCountInput: nextIsFd ? draft.bunkCountInput : '0',
-                                bunkBedsInput: nextIsFd ? draft.bunkBedsInput : '0',
-                                floorCountInput: nextIsFd ? draft.floorCountInput : '0',
-                                capacityInput: nextIsFd
-                                  ? String(parsedBunkBeds + parsedFloor)
-                                  : String(Math.max(1, currentCap)),
+                                capacityInput: String(Math.max(nextMin, currentCap)),
                               },
                             }));
                           }}
@@ -596,19 +430,17 @@ export function AdminZoneEditor({
                           value={draft.kind}
                           onChange={(e) => {
                             const nextKind = e.target.value as ZoneKind;
-                            const nextIsFd = isForeignDorm(draft.deskId, nextKind);
-                            const currentCap = parseNonNegativeInt(draft.capacityInput) ?? 0;
+                            const nextMin = allowsZeroCapacity(draft.deskId, nextKind)
+                              ? 0
+                              : 1;
+                            const currentCap =
+                              parseNonNegativeInt(draft.capacityInput) ?? 0;
                             setDrafts((prev) => ({
                               ...prev,
                               [zone.id]: {
                                 ...draft,
                                 kind: nextKind,
-                                bunkCountInput: nextIsFd ? draft.bunkCountInput : '0',
-                                bunkBedsInput: nextIsFd ? draft.bunkBedsInput : '0',
-                                floorCountInput: nextIsFd ? draft.floorCountInput : '0',
-                                capacityInput: nextIsFd
-                                  ? String(parsedBunkBeds + parsedFloor)
-                                  : String(Math.max(1, currentCap)),
+                                capacityInput: String(Math.max(nextMin, currentCap)),
                               },
                             }));
                           }}
@@ -621,16 +453,16 @@ export function AdminZoneEditor({
                         <input
                           type="number"
                           className="inline-num"
-                          value={canEditBunks ? draft.bunkCountInput : '0'}
-                          min={0}
-                          max={500}
-                          disabled={!canEditBunks}
+                          aria-label={`Total beds for ${draft.name}`}
+                          value={draft.capacityInput}
+                          min={minCap}
+                          max={2000}
                           onChange={(e) => {
                             const raw = e.target.value;
                             if (raw === '') {
                               setDrafts((prev) => ({
                                 ...prev,
-                                [zone.id]: { ...draft, bunkCountInput: '' },
+                                [zone.id]: { ...draft, capacityInput: '' },
                               }));
                               return;
                             }
@@ -640,187 +472,28 @@ export function AdminZoneEditor({
                                 ...prev,
                                 [zone.id]: {
                                   ...draft,
-                                  bunkCountInput: String(Math.min(500, val)),
+                                  capacityInput: String(
+                                    Math.max(minCap, Math.min(2000, val))
+                                  ),
                                 },
                               }));
                             }
                           }}
                           onBlur={() => {
-                            const val = parseNonNegativeInt(draft.bunkCountInput) ?? 0;
+                            const val = parseNonNegativeInt(draft.capacityInput);
+                            const normalized =
+                              val === null
+                                ? minCap
+                                : Math.max(minCap, Math.min(2000, val));
                             setDrafts((prev) => ({
                               ...prev,
                               [zone.id]: {
                                 ...draft,
-                                bunkCountInput: String(Math.max(0, Math.min(500, val))),
+                                capacityInput: String(normalized),
                               },
                             }));
                           }}
                         />
-                      </td>
-                      <td>
-                        {canEditBunks ? (
-                          <input
-                            type="number"
-                            className="inline-num"
-                            aria-label={`Bunk beds for ${draft.name}`}
-                            value={draft.bunkBedsInput}
-                            min={0}
-                            max={2000}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              if (raw === '') {
-                                setDrafts((prev) => ({
-                                  ...prev,
-                                  [zone.id]: { ...draft, bunkBedsInput: '' },
-                                }));
-                                return;
-                              }
-                              const val = parseNonNegativeInt(raw);
-                              if (val !== null) {
-                                const clamped = Math.min(2000, val);
-                                setDrafts((prev) => ({
-                                  ...prev,
-                                  [zone.id]: {
-                                    ...draft,
-                                    bunkBedsInput: String(clamped),
-                                    capacityInput: String(clamped + previewFloorCount),
-                                  },
-                                }));
-                              }
-                            }}
-                            onBlur={() => {
-                              const val = Math.max(
-                                0,
-                                Math.min(2000, parseNonNegativeInt(draft.bunkBedsInput) ?? 0)
-                              );
-                              setDrafts((prev) => ({
-                                ...prev,
-                                [zone.id]: {
-                                  ...draft,
-                                  bunkBedsInput: String(val),
-                                  capacityInput: String(val + previewFloorCount),
-                                },
-                              }));
-                            }}
-                          />
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td>
-                        {canEditBunks ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <input
-                              type="number"
-                              className="inline-num"
-                              aria-label={`Floor beds for ${draft.name}`}
-                              value={draft.floorCountInput}
-                              min={0}
-                              max={2000}
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                if (raw === '') {
-                                  setDrafts((prev) => ({
-                                    ...prev,
-                                    [zone.id]: { ...draft, floorCountInput: '' },
-                                  }));
-                                  return;
-                                }
-                                const val = parseNonNegativeInt(raw);
-                                if (val !== null) {
-                                  const clamped = Math.min(2000, val);
-                                  setDrafts((prev) => ({
-                                    ...prev,
-                                    [zone.id]: {
-                                      ...draft,
-                                      floorCountInput: String(clamped),
-                                      capacityInput: String(
-                                        Math.max(0, parsedBunkBeds) + clamped
-                                      ),
-                                    },
-                                  }));
-                                }
-                              }}
-                              onBlur={() => {
-                                const val = Math.max(
-                                  0,
-                                  Math.min(2000, parseNonNegativeInt(draft.floorCountInput) ?? 0)
-                                );
-                                setDrafts((prev) => ({
-                                  ...prev,
-                                  [zone.id]: {
-                                    ...draft,
-                                    floorCountInput: String(val),
-                                    capacityInput: String(
-                                      Math.max(0, parsedBunkBeds) + val
-                                    ),
-                                  },
-                                }));
-                              }}
-                            />
-                            {previewFloorCount > 0 ? (
-                              <span style={{ fontSize: '0.75rem', color: '#475569', whiteSpace: 'nowrap' }}>
-                                {`(${previewBunks + 1}–${previewBunks + previewFloorCount})`}
-                              </span>
-                            ) : null}
-                          </div>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td>
-                        {canEditBunks ? (
-                          <input
-                            type="number"
-                            className="inline-num"
-                            aria-label={`Total beds for ${draft.name}`}
-                            value={previewTotal}
-                            readOnly
-                            style={{ background: '#f8fafc', fontWeight: 700 }}
-                          />
-                        ) : (
-                          <input
-                            type="number"
-                            className="inline-num"
-                            value={draft.capacityInput}
-                            min={1}
-                            max={2000}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              if (raw === '') {
-                                setDrafts((prev) => ({
-                                  ...prev,
-                                  [zone.id]: { ...draft, capacityInput: '' },
-                                }));
-                                return;
-                              }
-                              const val = parseNonNegativeInt(raw);
-                              if (val !== null) {
-                                setDrafts((prev) => ({
-                                  ...prev,
-                                  [zone.id]: {
-                                    ...draft,
-                                    capacityInput: String(
-                                      Math.max(1, Math.min(2000, val))
-                                    ),
-                                  },
-                                }));
-                              }
-                            }}
-                            onBlur={() => {
-                              const val = parseNonNegativeInt(draft.capacityInput);
-                              const normalized =
-                                val === null ? 1 : Math.max(1, Math.min(2000, val));
-                              setDrafts((prev) => ({
-                                ...prev,
-                                [zone.id]: {
-                                  ...draft,
-                                  capacityInput: String(normalized),
-                                },
-                              }));
-                            }}
-                          />
-                        )}
                       </td>
                       <td>
                         <strong>{stats.freeTotal} free</strong> / {stats.total}

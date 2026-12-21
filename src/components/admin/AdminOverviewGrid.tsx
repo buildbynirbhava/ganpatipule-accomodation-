@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { DESKS, isForeignDorm } from '@/features/desks/constants';
+import { DESKS } from '@/features/desks/constants';
 import { computeZoneOccupancyStats } from '@/features/occupancy/stats';
 import {
   exportAllZonesExcel,
@@ -354,9 +354,7 @@ export function AdminOverviewGrid({
                     const pct = stats.total
                       ? Math.round((stats.occTotal / stats.total) * 100)
                       : 0;
-                    const breakdownText = isForeignDorm(z.deskId, z.kind)
-                      ? `Bunks Occ/Free: ${stats.occBunk}/${stats.freeBunk} • Floor Occ/Free: ${stats.occFloor}/${stats.freeFloor}`
-                      : `Occupied: ${stats.occTotal} • Available: ${stats.freeTotal}`;
+                    const breakdownText = `Occupied: ${stats.occTotal} • Available: ${stats.freeTotal}`;
                     const isSelected = selectedSet.has(z.id);
 
                     return (

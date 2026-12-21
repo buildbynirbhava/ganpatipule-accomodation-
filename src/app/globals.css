@@ -1640,7 +1640,7 @@ aside {
 
 .add-zone-form {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    grid-template-columns: 1.4fr 1.1fr 0.9fr 0.8fr auto;
     gap: 14px;
     align-items: end;
 }

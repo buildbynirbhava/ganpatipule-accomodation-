@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { getDeskObj, isForeignDorm } from '@/features/desks/constants';
+import { getDeskObj } from '@/features/desks/constants';
 import { computeZoneOccupancyStats } from '@/features/occupancy/stats';
 import { exportSingleZoneExcel } from '@/features/reporting/excel';
 import { AdminClearOccupancyModal } from '@/components/modals/AdminClearOccupancyModal';
@@ -42,7 +42,6 @@ export function AdminTentDetail({
 
   const desk = getDeskObj(zone.deskId);
   const stats = useMemo(() => computeZoneOccupancyStats(zone, slots), [zone, slots]);
-  const foreignDorm = isForeignDorm(zone.deskId, zone.kind);
   const q = searchQuery.trim().toLowerCase();
 
   const occupiedSlots = useMemo(
@@ -288,9 +287,7 @@ export function AdminTentDetail({
             {stats.total}
           </div>
           <div className="detail-stat-sub" id="admStatBreakdown">
-            {foreignDorm
-              ? `${stats.bunkCount} Bunks (${stats.bunkBedsCount} L/U beds) + ${stats.floorCount} Floor Beds`
-              : 'Standard tent bed capacity'}
+            Total bed capacity
           </div>
         </div>
         <div className="detail-stat-box">
@@ -303,9 +300,7 @@ export function AdminTentDetail({
             {stats.freeTotal}
           </div>
           <div className="detail-stat-sub" id="admStatFreeSub">
-            {foreignDorm
-              ? `Bunk Free: ${stats.freeBunk} • Floor Free: ${stats.freeFloor}`
-              : 'Unoccupied beds'}
+            Unoccupied beds
           </div>
         </div>
         <div className="detail-stat-box">
@@ -318,9 +313,7 @@ export function AdminTentDetail({
             {stats.occTotal}
           </div>
           <div className="detail-stat-sub" id="admStatOccSub">
-            {foreignDorm
-              ? `Bunk Occ: ${stats.occBunk} • Floor Occ: ${stats.occFloor}`
-              : 'Occupied beds'}
+            Occupied beds
           </div>
         </div>
         <div className="detail-stat-box">

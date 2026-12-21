@@ -1,8 +1,11 @@
 import 'server-only';
 import { getSupabaseServiceClient } from '@/lib/supabase/admin';
 import { computeZoneSlotLayout } from '@/features/accommodation/slots';
-import { isForeignDorm } from '@/features/desks/constants';
 import type { DeskId, ZoneKind } from '@/types/domain';
+
+function allowsZeroDormCapacity(deskId: DeskId, kind: ZoneKind): boolean {
+  return (deskId === 'foreign-female' || deskId === 'foreign-male') && kind === 'dorm';
+}
 
 export async function upsertZoneRpc(params: {
   adminUserId: string;
@@ -16,7 +19,59 @@ export async function upsertZoneRpc(params: {
   capacity: number;
 }): Promise<{ zone_id: string; is_new: boolean }> {
   const db = getSupabaseServiceClient();
-  const isFd = isForeignDorm(params.deskId, params.kind);
+  const isFdZeroAllowed = allowsZeroDormCapacity(params.deskId, params.kind);
+  const normalizedBunkCount = 0;
+
+  // Before calling upsert_zone_atomic, convert any legacy L-/U-/F- slots in this zone
+  // to sequential S-1..S-N in place so existing occupied bed_assignments keep their exact slot_id & bed number!
+  if (params.zoneId) {
+    const { data: legacySlots } = await db
+      .from('sleeping_slots')
+      .select('id, slot_key, sort_order, is_active')
+      .eq('zone_id', params.zoneId)
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true })
+      .order('id', { ascending: true });
+
+    const hasNonStandard = (legacySlots ?? []).some(
+      (s) => !s.slot_key.startsWith('S-')
+    );
+
+    if (hasNonStandard && legacySlots && legacySlots.length > 0) {
+      // Temporarily rename all active slots to avoid unique (zone_id, slot_key) collisions
+      for (let idx = 0; idx < legacySlots.length; idx++) {
+        const s = legacySlots[idx];
+        await db
+          .from('sleeping_slots')
+          .update({ slot_key: `TMP-${idx + 1}` })
+          .eq('id', s.id);
+      }
+      for (let idx = 0; idx < legacySlots.length; idx++) {
+        const s = legacySlots[idx];
+        const bNum = idx + 1;
+        const pad = bNum < 10 ? `0${bNum}` : String(bNum);
+        const nextKey = `S-${bNum}`;
+        const nextLabel = `B-${pad}`;
+        await db
+          .from('sleeping_slots')
+          .update({
+            slot_key: nextKey,
+            label: nextLabel,
+            short_num: nextLabel,
+            tier: 'standard',
+            bunk_index: null,
+            floor_number: bNum,
+            sort_order: bNum,
+          })
+          .eq('id', s.id);
+
+        await db
+          .from('bed_slot_status')
+          .update({ slot_key: nextKey })
+          .eq('slot_id', s.id);
+      }
+    }
+  }
 
   let { data, error } = await db.rpc('upsert_zone_atomic', {
     p_admin_user_id: params.adminUserId,
@@ -25,7 +80,7 @@ export async function upsertZoneRpc(params: {
     p_name: params.name,
     p_desk_id: params.deskId,
     p_kind: params.kind,
-    p_bunk_count: params.bunkCount,
+    p_bunk_count: normalizedBunkCount,
     p_capacity: params.capacity,
   });
 
@@ -35,7 +90,7 @@ export async function upsertZoneRpc(params: {
   // and deactivate all slots below so active slots = 0 (representing 0 total beds).
   if (
     error &&
-    isFd &&
+    isFdZeroAllowed &&
     params.capacity === 0 &&
     (error.message.includes('zones_capacity_check') ||
       error.message.includes('violates check constraint'))
@@ -47,7 +102,7 @@ export async function upsertZoneRpc(params: {
       p_name: params.name,
       p_desk_id: params.deskId,
       p_kind: params.kind,
-      p_bunk_count: params.bunkCount,
+      p_bunk_count: normalizedBunkCount,
       p_capacity: 1,
     });
     data = retry.data;
@@ -61,29 +116,25 @@ export async function upsertZoneRpc(params: {
 
   const res = data as { zone_id: string; is_new: boolean };
 
-  // Synchronize exact Foreign Dormitory bed count & active slots (0, partial e.g. 4 with 53 bunks, or > bunks*2)
-  // even if migration 007_allow_zero_foreign_dorm_capacity.sql has not been applied in Supabase yet.
-  if (isFd) {
+  // Safeguard for 0-capacity foreign dorms if DB CHECK (capacity >= 1) is still active
+  if (isFdZeroAllowed && (usedZeroFallback || params.capacity === 0)) {
     const { data: savedZone } = await db
       .from('zones')
       .select('capacity, bunk_count')
       .eq('id', res.zone_id)
       .maybeSingle();
 
-    const needsSync =
+    if (
       usedZeroFallback ||
-      params.floorCount !== undefined ||
       (savedZone &&
         (savedZone.capacity !== params.capacity ||
-          savedZone.bunk_count !== params.bunkCount));
-
-    if (needsSync) {
+          savedZone.bunk_count !== normalizedBunkCount))
+    ) {
       const layout = computeZoneSlotLayout(
         params.deskId,
         params.kind,
-        params.bunkCount,
-        params.capacity,
-        params.floorCount
+        normalizedBunkCount,
+        params.capacity
       );
       const expectedKeys = new Set(layout.slots.map((s) => s.slotKey));
 
@@ -109,7 +160,7 @@ export async function upsertZoneRpc(params: {
       const { error: capUpdateErr } = await db
         .from('zones')
         .update({
-          bunk_count: layout.bunkCount,
+          bunk_count: 0,
           capacity: layout.total,
           updated_at: new Date().toISOString(),
         })
@@ -121,11 +172,10 @@ export async function upsertZoneRpc(params: {
           (capUpdateErr.message.includes('zones_capacity_check') ||
             capUpdateErr.message.includes('violates check constraint'))
         ) {
-          // Persist minimum DB constraint capacity=1 while setting 0 active sleeping slots
           const { error: fallbackCapErr } = await db
             .from('zones')
             .update({
-              bunk_count: layout.bunkCount,
+              bunk_count: 0,
               capacity: 1,
               updated_at: new Date().toISOString(),
             })
@@ -148,69 +198,15 @@ export async function upsertZoneRpc(params: {
         .map((s) => s.id);
 
       if (slotsToDeactivate.length > 0) {
-        const { error: deactivateErr } = await db
+        await db
           .from('sleeping_slots')
           .update({ is_active: false })
           .in('id', slotsToDeactivate);
 
-        if (deactivateErr) throw new Error(deactivateErr.message);
-
-        const { error: statusDeleteErr } = await db
+        await db
           .from('bed_slot_status')
           .delete()
           .in('slot_id', slotsToDeactivate);
-
-        if (statusDeleteErr) throw new Error(statusDeleteErr.message);
-      }
-
-      if (layout.slots.length > 0) {
-        const upsertedRows = layout.slots.map((s) => ({
-          camp_id: params.campId,
-          zone_id: res.zone_id,
-          slot_key: s.slotKey,
-          label: s.label,
-          short_num: s.shortNum,
-          tier: s.tier,
-          bunk_index: s.bunkIndex,
-          floor_number: s.floorNumber,
-          sort_order: s.sortOrder,
-          is_active: true,
-        }));
-
-        const { data: syncedSlots, error: upsertSlotsErr } = await db
-          .from('sleeping_slots')
-          .upsert(upsertedRows, { onConflict: 'zone_id,slot_key' })
-          .select('id, slot_key');
-
-        if (upsertSlotsErr) throw new Error(upsertSlotsErr.message);
-
-        const syncedIds = (syncedSlots ?? []).map((s) => s.id);
-        const { data: existingStatusRows } = await db
-          .from('bed_slot_status')
-          .select('slot_id')
-          .in('slot_id', syncedIds);
-
-        const existingStatusSet = new Set(
-          (existingStatusRows ?? []).map((r) => r.slot_id)
-        );
-        const missingStatusRows = (syncedSlots ?? [])
-          .filter((s) => !existingStatusSet.has(s.id))
-          .map((s) => ({
-            slot_id: s.id,
-            camp_id: params.campId,
-            desk_id: params.deskId,
-            zone_id: res.zone_id,
-            slot_key: s.slot_key,
-            occupancy_status: 'available' as const,
-            change_tag: null,
-          }));
-
-        if (missingStatusRows.length > 0) {
-          const { error: insertStatusErr } = await db
-            .from('bed_slot_status')
-            .insert(missingStatusRows);
-          if (insertStatusErr) throw new Error(insertStatusErr.message);
-        }
       }
     }
   }

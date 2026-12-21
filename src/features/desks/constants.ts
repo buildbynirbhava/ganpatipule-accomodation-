@@ -101,6 +101,6 @@ export function isValidDeskId(id: string): id is DeskId {
   return VALID_DESK_IDS.includes(id as DeskId);
 }
 
-export function isForeignDorm(deskId: DeskId, kind: 'tent' | 'dorm'): boolean {
-  return (deskId === 'foreign-female' || deskId === 'foreign-male') && kind === 'dorm';
+export function isForeignDorm(): boolean {
+  return false;
 }

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getDeskObj, isForeignDorm } from '@/features/desks/constants';
+import { getDeskObj } from '@/features/desks/constants';
 import { getSlotDisplayLabel } from '@/features/accommodation/slots';
 import { computeZoneOccupancyStats } from '@/features/occupancy/stats';
 import { VolunteerSidebar } from '@/components/accommodation/VolunteerSidebar';
@@ -275,44 +275,6 @@ export function VolunteerWorkspaceClient({
     [currentZone, zoneSlots, isEditable, showToast, zoneDesk.label, activeDesk.label]
   );
 
-  const handleToggleWholeBunk = useCallback(
-    (bunkIndex: number) => {
-      if (!currentZone || !isEditable || !isForeignDorm(currentZone.deskId, currentZone.kind)) {
-        return;
-      }
-
-      const lowerKey = `L-${bunkIndex}`;
-      const upperKey = `U-${bunkIndex}`;
-      const lowerSlot = zoneSlots.find((s) => s.slotKey === lowerKey);
-      const upperSlot = zoneSlots.find((s) => s.slotKey === upperKey);
-
-      const availKeys: string[] = [];
-      if (lowerSlot?.status === 'available') availKeys.push(lowerKey);
-      if (upperSlot?.status === 'available') availKeys.push(upperKey);
-
-      if (availKeys.length === 0) {
-        setAllocError(
-          `No available beds on Bunk ${bunkIndex} (L${bunkIndex} / U${bunkIndex}).`
-        );
-        return;
-      }
-
-      setAllocError(null);
-      setSelectedSlotKeys((prev) => {
-        const allSelected = availKeys.every((k) => prev.includes(k));
-        if (allSelected) {
-          return prev.filter((k) => !availKeys.includes(k));
-        }
-        const next = [...prev];
-        for (const k of availKeys) {
-          if (!next.includes(k)) next.push(k);
-        }
-        return next;
-      });
-    },
-    [currentZone, isEditable, zoneSlots]
-  );
-
   async function handleConfirmAllocation() {
     if (!currentZone || !isEditable) return;
 
@@ -516,9 +478,7 @@ export function VolunteerWorkspaceClient({
     );
   }
 
-  const capSummary = isForeignDorm(currentZone.deskId, currentZone.kind)
-    ? `${stats.bunkCount} Bunks (${stats.bunkBedsCount} L/U beds) + ${stats.floorCount} Floor Beds (${stats.total} Total)`
-    : `Capacity: ${stats.total} Beds`;
+  const capSummary = `Capacity: ${stats.total} Beds`;
 
   const selectedLabelsPreview =
     selectedSlotKeys.length > 0
@@ -638,7 +598,6 @@ export function VolunteerWorkspaceClient({
                   selectedSlotKeys={selectedSlotKeys}
                   onFilterChange={setFilterMode}
                   onSlotClick={handleSlotClick}
-                  onToggleWholeBunk={handleToggleWholeBunk}
                 />
 
                 <AllocationActionPanel
