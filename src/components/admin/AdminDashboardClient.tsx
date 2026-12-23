@@ -103,14 +103,14 @@ export function AdminDashboardClient({
           <button
             type="button"
             className="admin-tab-btn"
-            onClick={() => terminateAdminAndNavigate('/volunteer')}
+            onClick={() => window.location.assign('/volunteer')}
           >
             Open Volunteer Desks
           </button>
           <button
             type="button"
             className="admin-tab-btn"
-            onClick={() => terminateAdminAndNavigate('/')}
+            onClick={() => window.location.assign('/')}
           >
             Go to Homepage
           </button>

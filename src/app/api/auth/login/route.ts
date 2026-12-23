@@ -3,6 +3,13 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { getPublicSupabaseEnv } from '@/lib/supabase/config';
 import { getSupabaseServiceClient } from '@/lib/supabase/admin';
+import { createSignedAdminExpiryCookieValue } from '@/lib/auth/adminAuth';
+import {
+  ADMIN_SESSION_COOKIE,
+  ADMIN_SESSION_MAX_AGE_SECONDS,
+  buildAdminExpiryCookieOptions,
+  withAdminCookieMaxAge,
+} from '@/lib/auth/adminSessionCookie';
 import { adminLoginSchema } from '@/schemas/validation';
 import { handleApiError } from '@/lib/utils/apiResponse';
 
@@ -76,8 +83,13 @@ export async function POST(request: Request) {
     });
 
     for (const c of pendingCookies) {
-      response.cookies.set(c.name, c.value, c.options);
+      response.cookies.set(c.name, c.value, withAdminCookieMaxAge(c.options));
     }
+    response.cookies.set(
+      ADMIN_SESSION_COOKIE,
+      createSignedAdminExpiryCookieValue(),
+      buildAdminExpiryCookieOptions(ADMIN_SESSION_MAX_AGE_SECONDS)
+    );
 
     return response;
   } catch (err) {

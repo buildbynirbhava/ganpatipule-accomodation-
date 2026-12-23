@@ -5,7 +5,7 @@ import type { ReleaseReason, SleepingSlotView } from '@/types/domain';
 
 interface ReleaseBedModalProps {
   zoneName: string;
-  slot: SleepingSlotView | null;
+  slots: SleepingSlotView[];
   loading?: boolean;
   errorMsg?: string | null;
   onCancel: () => void;
@@ -14,43 +14,48 @@ interface ReleaseBedModalProps {
 
 export function ReleaseBedModal({
   zoneName,
-  slot,
+  slots,
   loading = false,
   errorMsg = null,
   onCancel,
   onConfirm,
 }: ReleaseBedModalProps) {
   const [reason, setReason] = useState<ReleaseReason>('mistake');
+  const isOpen = slots.length > 0;
+  const singleSlot = slots.length === 1 ? slots[0] : null;
 
   useEffect(() => {
-    if (slot) setReason('mistake');
-  }, [slot]);
+    if (slots.length > 0) setReason('mistake');
+  }, [slots]);
 
   return (
     <div
-      className={`modal-backdrop${slot ? ' open' : ''}`}
+      className={`modal-backdrop${isOpen ? ' open' : ''}`}
       id="releaseBedModal"
     >
       <div className="release-modal">
         <h3 id="releaseModalTitle">
-          {slot
-            ? `Change ${slot.label} (${zoneName}) to Unoccupied`
-            : 'Change Occupancy to Unoccupied'}
+          {singleSlot
+            ? `Change ${singleSlot.label} (${zoneName}) to Unoccupied`
+            : slots.length > 1
+              ? `Change ${slots.length} Beds (${zoneName}) to Unoccupied`
+              : 'Change Occupancy to Unoccupied'}
         </h3>
         <p className="sub">
-          Select why this bed is being released so a color-coded corner tag is
-          added.
+          Select why {slots.length > 1 ? 'these beds are' : 'this bed is'} being
+          released so a color-coded corner tag is added.
         </p>
 
-        {slot ? (
+        {singleSlot ? (
           <div className="occ-detail-card" id="releaseBedDetails">
-            <strong>Bed:</strong> {slot.label}
+            <strong>Bed:</strong> {singleSlot.label}
             <br />
-            <strong>Representative:</strong> {slot.repName} ({slot.repId})
-            <br />
-            <strong>Category:</strong> {slot.tag}
-            <br />
-            <strong>Allocated At:</strong> {slot.allocatedAt || '—'}
+            <strong>Allocated At:</strong> {singleSlot.allocatedAt || '—'}
+          </div>
+        ) : slots.length > 1 ? (
+          <div className="occ-detail-card" id="releaseBedDetails">
+            <strong>Selected Beds ({slots.length}):</strong>{' '}
+            {slots.map((s) => s.label).join(', ')}
           </div>
         ) : (
           <div className="occ-detail-card" id="releaseBedDetails" />
@@ -109,7 +114,11 @@ export function ReleaseBedModal({
             disabled={loading}
             onClick={() => onConfirm(reason)}
           >
-            {loading ? 'Releasing...' : 'Mark Unoccupied & Tag'}
+            {loading
+              ? 'Releasing...'
+              : slots.length > 1
+                ? `Mark ${slots.length} Unoccupied & Tag`
+                : 'Mark Unoccupied & Tag'}
           </button>
         </div>
       </div>

@@ -7,6 +7,10 @@ import {
   upsertZoneSchema,
 } from '@/schemas/validation';
 import {
+  ADMIN_SESSION_MAX_AGE_SECONDS,
+  parseAdminSessionExpiryMs,
+} from '@/lib/auth/adminSessionCookie';
+import {
   buildSpreadsheetXml,
   exportTentSummaryExcel,
 } from '@/features/reporting/excel';
@@ -43,13 +47,35 @@ describe('validation schemas', () => {
     expect(emptySlots.success).toBe(false);
   });
 
-  it('rejects invalid release reasons', () => {
+  it('validates single and multiple bed release reasons and payloads', () => {
     const bad = releaseBedSchema.safeParse({
       zoneId: 'z-tent-1',
       slotKey: 'S-1',
       reason: 'other',
     });
     expect(bad.success).toBe(false);
+
+    expect(
+      releaseBedSchema.safeParse({
+        zoneId: 'z-tent-1',
+        slotKeys: ['S-1', 'S-2', 'S-3'],
+        reason: 'mistake',
+      }).success
+    ).toBe(true);
+
+    expect(
+      releaseBedSchema.safeParse({
+        zoneId: 'z-tent-1',
+        slotKeys: [],
+        reason: 'user-request',
+      }).success
+    ).toBe(false);
+  });
+
+  it('enforces 5-day admin session lifetime constant', () => {
+    expect(ADMIN_SESSION_MAX_AGE_SECONDS).toBe(5 * 24 * 60 * 60);
+    expect(parseAdminSessionExpiryMs('1798000000000.sig')).toBe(1798000000000);
+    expect(parseAdminSessionExpiryMs('invalid.sig')).toBeNull();
   });
 
   it('enforces map coordinate boundaries [10..1040, 10..700]', () => {

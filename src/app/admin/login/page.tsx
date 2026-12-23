@@ -1,5 +1,7 @@
+import { redirect } from 'next/navigation';
 import { AdminLoginClient } from '@/components/admin/AdminLoginClient';
 import { SupabaseConfigError } from '@/components/shared/SupabaseConfigError';
+import { getVerifiedAdminSession } from '@/lib/auth/adminAuth';
 import { getPublicSupabaseEnv } from '@/lib/supabase/config';
 
 export const dynamic = 'force-dynamic';
@@ -23,6 +25,13 @@ export default async function AdminLoginPage({
         backHref="/"
       />
     );
+  }
+
+  const admin = await getVerifiedAdminSession().catch(() => null);
+  if (admin) {
+    const target =
+      sp.next && sp.next.startsWith('/admin') ? sp.next : '/admin/dashboard';
+    redirect(target);
   }
 
   const initialError =

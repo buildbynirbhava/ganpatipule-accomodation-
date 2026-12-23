@@ -13,8 +13,14 @@ interface BedGridProps {
   filterMode: BedFilterMode;
   searchQuery: string;
   selectedSlotKeys: string[];
+  multiReleaseMode: boolean;
+  selectedReleaseKeys: string[];
   onFilterChange: (mode: BedFilterMode) => void;
   onSlotClick: (slotKey: string) => void;
+  onToggleMultiReleaseMode: () => void;
+  onSelectAllOccupied: () => void;
+  onClearReleaseSelection: () => void;
+  onOpenMultiReleaseModal: () => void;
 }
 
 function matchesFilterAndQuery(
@@ -43,8 +49,14 @@ export const BedGrid = memo(
       filterMode,
       searchQuery,
       selectedSlotKeys,
+      multiReleaseMode,
+      selectedReleaseKeys,
       onFilterChange,
       onSlotClick,
+      onToggleMultiReleaseMode,
+      onSelectAllOccupied,
+      onClearReleaseSelection,
+      onOpenMultiReleaseModal,
     },
     ref
   ) {
@@ -53,6 +65,14 @@ export const BedGrid = memo(
     const selectedSet = useMemo(
       () => new Set(selectedSlotKeys),
       [selectedSlotKeys]
+    );
+    const releaseSelectedSet = useMemo(
+      () => new Set(selectedReleaseKeys),
+      [selectedReleaseKeys]
+    );
+    const occupiedCount = useMemo(
+      () => slots.filter((s) => s.status === 'occupied').length,
+      [slots]
     );
 
   return (
@@ -83,6 +103,18 @@ export const BedGrid = memo(
           >
             Occupied
           </button>
+          {isEditable ? (
+            <button
+              type="button"
+              className={`filter-btn multi-release-toggle-btn${
+                multiReleaseMode ? ' active' : ''
+              }`}
+              id="multiReleaseToggleBtn"
+              onClick={onToggleMultiReleaseMode}
+            >
+              {multiReleaseMode ? '✓ Multi-Release On' : 'Select Multiple to Release'}
+            </button>
+          ) : null}
         </div>
         <div className="tag-legend">
           <span className="legend-item">
@@ -100,6 +132,55 @@ export const BedGrid = memo(
         </div>
       </div>
 
+      {isEditable && multiReleaseMode ? (
+        <div className="multi-release-bar" id="multiReleaseBar">
+          <div className="multi-release-info">
+            <strong>
+              {`Release Selection: ${selectedReleaseKeys.length} ${
+                selectedReleaseKeys.length === 1 ? 'Bed' : 'Beds'
+              }`}
+            </strong>
+            <span>
+              {occupiedCount === 0
+                ? ' • No occupied beds in this zone'
+                : ' • Tap occupied (red) beds to mark for deallocation / mistake'}
+            </span>
+          </div>
+          <div className="multi-release-actions">
+            {occupiedCount > 0 ? (
+              <button
+                type="button"
+                className="back-link-btn"
+                onClick={onSelectAllOccupied}
+              >
+                {`Select All Occupied (${occupiedCount})`}
+              </button>
+            ) : null}
+            {selectedReleaseKeys.length > 0 ? (
+              <>
+                <button
+                  type="button"
+                  className="back-link-btn"
+                  onClick={onClearReleaseSelection}
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  className="btn-release-confirm"
+                  id="openMultiReleaseModalBtn"
+                  onClick={onOpenMultiReleaseModal}
+                >
+                  {`Release / Tag ${selectedReleaseKeys.length} ${
+                    selectedReleaseKeys.length === 1 ? 'Bed' : 'Beds'
+                  } →`}
+                </button>
+              </>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       <div id="bedGrid" key={zone.id}>
         {slots.length === 0 ? (
           <div style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
@@ -115,6 +196,7 @@ export const BedGrid = memo(
                   slot={slot}
                   isEditable={isEditable}
                   isSelected={selectedSet.has(slot.slotKey)}
+                  isReleaseSelected={releaseSelectedSet.has(slot.slotKey)}
                   onSlotClick={onSlotClick}
                 />
               ))}

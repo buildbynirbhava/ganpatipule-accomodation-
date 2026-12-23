@@ -44,31 +44,91 @@ export async function allocateBedsServer(params: {
   };
 }
 
+function isMissingReleaseBatchRpc(msg: string): boolean {
+  return (
+    msg.includes('Could not find the function') ||
+    msg.includes('PGRST202') ||
+    msg.includes('42883')
+  );
+}
+
 export async function releaseBedServer(params: {
   zoneId: string;
-  slotKey: string;
+  slotKeys: string[];
   reason: ReleaseReason;
 }) {
   const { tokenHash } = await requireActiveVolunteerSession();
   const db = getSupabaseServiceClient();
+  const uniqueKeys = Array.from(new Set(params.slotKeys));
 
-  const { data, error } = await db.rpc('release_bed_atomic', {
+  const { data, error } = await db.rpc('release_beds_atomic', {
     p_session_token_hash: tokenHash,
     p_zone_id: params.zoneId,
-    p_slot_key: params.slotKey,
+    p_slot_keys: uniqueKeys,
     p_reason: params.reason,
   });
 
-  if (error) {
+  if (!error && data) {
+    const res = data as {
+      assignment_ids: string[];
+      zone_id: string;
+      slot_keys: string[];
+      slot_labels: string[];
+      reason: ReleaseReason;
+      released_at: string;
+    };
+    return {
+      assignmentIds: res.assignment_ids,
+      zoneId: res.zone_id,
+      slotKeys: res.slot_keys,
+      slotLabels: res.slot_labels,
+      reason: res.reason,
+      releasedAt: res.released_at,
+    };
+  }
+
+  if (error && !isMissingReleaseBatchRpc(error.message)) {
     throw new Error(error.message);
   }
 
-  return data as {
-    assignment_id: string;
-    zone_id: string;
-    slot_key: string;
-    slot_label: string;
-    reason: ReleaseReason;
-    released_at: string;
+  // Fallback to per-slot release_bed_atomic if migration 009_release_multiple_beds.sql is not yet applied
+  const assignmentIds: string[] = [];
+  const slotKeys: string[] = [];
+  const slotLabels: string[] = [];
+  let releasedAt = new Date().toISOString();
+
+  for (const key of uniqueKeys) {
+    const single = await db.rpc('release_bed_atomic', {
+      p_session_token_hash: tokenHash,
+      p_zone_id: params.zoneId,
+      p_slot_key: key,
+      p_reason: params.reason,
+    });
+
+    if (single.error) {
+      throw new Error(single.error.message);
+    }
+
+    const r = single.data as {
+      assignment_id: string;
+      zone_id: string;
+      slot_key: string;
+      slot_label: string;
+      reason: ReleaseReason;
+      released_at: string;
+    };
+    assignmentIds.push(r.assignment_id);
+    slotKeys.push(r.slot_key);
+    slotLabels.push(r.slot_label);
+    releasedAt = r.released_at;
+  }
+
+  return {
+    assignmentIds,
+    zoneId: params.zoneId,
+    slotKeys,
+    slotLabels,
+    reason: params.reason,
+    releasedAt,
   };
 }

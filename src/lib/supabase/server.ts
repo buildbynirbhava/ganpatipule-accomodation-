@@ -2,6 +2,7 @@ import 'server-only';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { getPublicSupabaseEnv } from './config';
+import { withAdminCookieMaxAge } from '@/lib/auth/adminSessionCookie';
 
 export async function createSupabaseServerClient() {
   const env = getPublicSupabaseEnv();
@@ -21,7 +22,7 @@ export async function createSupabaseServerClient() {
       ) {
         try {
           cookiesToSet.forEach(({ name, value, options }) =>
-            cookieStore.set(name, value, options)
+            cookieStore.set(name, value, withAdminCookieMaxAge(options))
           );
         } catch {
           // Called inside a Server Component where mutating cookies is not allowed.

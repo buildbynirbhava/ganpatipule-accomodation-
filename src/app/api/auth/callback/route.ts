@@ -2,6 +2,13 @@ import { NextResponse } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { getPublicSupabaseEnv } from '@/lib/supabase/config';
+import { createSignedAdminExpiryCookieValue } from '@/lib/auth/adminAuth';
+import {
+  ADMIN_SESSION_COOKIE,
+  ADMIN_SESSION_MAX_AGE_SECONDS,
+  buildAdminExpiryCookieOptions,
+  withAdminCookieMaxAge,
+} from '@/lib/auth/adminSessionCookie';
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -40,8 +47,13 @@ export async function GET(request: Request) {
       if (!error) {
         const redirectRes = NextResponse.redirect(`${origin}${safeNext}`);
         for (const c of pendingCookies) {
-          redirectRes.cookies.set(c.name, c.value, c.options);
+          redirectRes.cookies.set(c.name, c.value, withAdminCookieMaxAge(c.options));
         }
+        redirectRes.cookies.set(
+          ADMIN_SESSION_COOKIE,
+          createSignedAdminExpiryCookieValue(),
+          buildAdminExpiryCookieOptions(ADMIN_SESSION_MAX_AGE_SECONDS)
+        );
         return redirectRes;
       }
     } catch {

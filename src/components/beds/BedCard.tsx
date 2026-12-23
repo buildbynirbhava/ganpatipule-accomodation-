@@ -7,6 +7,7 @@ interface BedCardProps {
   slot: SleepingSlotView;
   isEditable: boolean;
   isSelected: boolean;
+  isReleaseSelected?: boolean;
   onSlotClick: (slotKey: string) => void;
 }
 
@@ -14,11 +15,13 @@ export const BedCard = memo(function BedCard({
   slot,
   isEditable,
   isSelected,
+  isReleaseSelected = false,
   onSlotClick,
 }: BedCardProps) {
   let cls = `bed-card ${slot.status}`;
   if (!isEditable) cls += ' readonly-card';
   if (isSelected) cls = 'bed-card selected';
+  if (isReleaseSelected) cls = 'bed-card release-selected';
 
   const hoverText =
     slot.changeTag === 'mistake'
@@ -31,7 +34,11 @@ export const BedCard = memo(function BedCard({
             : `${slot.label} — Occupied`
           : `${slot.label} — Available`;
 
-  const statusText = isSelected ? 'Selected' : slot.status;
+  const statusText = isReleaseSelected
+    ? 'Release'
+    : isSelected
+      ? 'Selected'
+      : slot.status;
 
   return (
     <div className={cls} title={hoverText} onClick={() => onSlotClick(slot.slotKey)}>

@@ -8,6 +8,7 @@ import { useSessionToast } from '@/hooks/useSessionToast';
 
 interface RoleEntryScreenProps {
   defaultOpenAdminLogin?: boolean;
+  isAdminLoggedIn?: boolean;
   initialError?: string | null;
   toastTitle?: string | null;
   toastBody?: string | null;
@@ -16,6 +17,7 @@ interface RoleEntryScreenProps {
 
 export function RoleEntryScreen({
   defaultOpenAdminLogin = false,
+  isAdminLoggedIn = false,
   initialError = null,
   toastTitle = null,
   toastBody = null,
@@ -32,7 +34,6 @@ export function RoleEntryScreen({
   const [forgotOpen, setForgotOpen] = useState(false);
 
   const emailInputRef = useRef<HTMLInputElement>(null);
-  const logoutPromiseRef = useRef<Promise<unknown> | null>(null);
 
   useEffect(() => {
     if (toastTitle && toastBody) {
@@ -40,17 +41,18 @@ export function RoleEntryScreen({
     }
   }, [toastTitle, toastBody, showToast]);
 
-  // Terminate any lingering admin auth session whenever returning to Homepage / Login
-  // so browser Back + re-entry always requires entering email & password again.
   useEffect(() => {
     router.prefetch('/volunteer');
-    logoutPromiseRef.current = fetch('/api/auth/logout', {
-      method: 'POST',
-      keepalive: true,
-    }).catch(() => {});
   }, [router]);
 
   function handleToggleAdminBox() {
+    if (isAdminLoggedIn) {
+      const target =
+        nextPath && nextPath.startsWith('/admin') ? nextPath : '/admin/dashboard';
+      window.location.assign(target);
+      return;
+    }
+
     setShowAdminLogin((prev) => {
       const next = !prev;
       if (next) {
@@ -66,11 +68,6 @@ export function RoleEntryScreen({
     setSubmitting(true);
 
     try {
-      if (logoutPromiseRef.current) {
-        await logoutPromiseRef.current;
-        logoutPromiseRef.current = null;
-      }
-
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

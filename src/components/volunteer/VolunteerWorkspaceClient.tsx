@@ -73,8 +73,11 @@ export function VolunteerWorkspaceClient({
   const [successSummary, setSuccessSummary] =
     useState<AllocationSuccessSummary | null>(null);
 
-  const [pendingReleaseSlot, setPendingReleaseSlot] =
-    useState<SleepingSlotView | null>(null);
+  const [pendingReleaseSlots, setPendingReleaseSlots] = useState<
+    SleepingSlotView[]
+  >([]);
+  const [multiReleaseMode, setMultiReleaseMode] = useState(false);
+  const [selectedReleaseKeys, setSelectedReleaseKeys] = useState<string[]>([]);
   const [releaseSubmitting, setReleaseSubmitting] = useState(false);
   const [releaseError, setReleaseError] = useState<string | null>(null);
 
@@ -144,6 +147,13 @@ export function VolunteerWorkspaceClient({
           );
           return prev.filter((k) => availSet.has(k));
         });
+        setSelectedReleaseKeys((prev) => {
+          const zSlots = nextSnapshot.slotsByZone[currentZoneId] ?? [];
+          const occSet = new Set(
+            zSlots.filter((s) => s.status === 'occupied').map((s) => s.slotKey)
+          );
+          return prev.filter((k) => occSet.has(k));
+        });
       } catch {
         // Transient network errors will recover on next realtime event / online
       } finally {
@@ -189,6 +199,8 @@ export function VolunteerWorkspaceClient({
     (zoneId: string) => {
       setCurrentZoneId(zoneId);
       setSelectedSlotKeys([]);
+      setSelectedReleaseKeys([]);
+      setMultiReleaseMode(false);
       setAllocError(null);
       setAllocSheetOpen(false);
       if (bedMatrixRef.current) {
@@ -261,8 +273,20 @@ export function VolunteerWorkspaceClient({
       }
 
       if (slot.status === 'occupied') {
+        if (multiReleaseMode) {
+          setSelectedReleaseKeys((prev) =>
+            prev.includes(slotKey)
+              ? prev.filter((k) => k !== slotKey)
+              : [...prev, slotKey]
+          );
+          return;
+        }
         setReleaseError(null);
-        setPendingReleaseSlot(slot);
+        setPendingReleaseSlots([slot]);
+        return;
+      }
+
+      if (multiReleaseMode) {
         return;
       }
 
@@ -272,8 +296,50 @@ export function VolunteerWorkspaceClient({
           : [...prev, slotKey]
       );
     },
-    [currentZone, zoneSlots, isEditable, showToast, zoneDesk.label, activeDesk.label]
+    [
+      currentZone,
+      zoneSlots,
+      isEditable,
+      multiReleaseMode,
+      showToast,
+      zoneDesk.label,
+      activeDesk.label,
+    ]
   );
+
+  const handleToggleMultiReleaseMode = useCallback(() => {
+    setMultiReleaseMode((prev) => {
+      const next = !prev;
+      setSelectedReleaseKeys([]);
+      if (next) {
+        setSelectedSlotKeys([]);
+        setAllocError(null);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSelectAllOccupied = useCallback(() => {
+    const occKeys = zoneSlots
+      .filter((s) => s.status === 'occupied')
+      .map((s) => s.slotKey);
+    setSelectedReleaseKeys(occKeys);
+  }, [zoneSlots]);
+
+  const handleClearReleaseSelection = useCallback(() => {
+    setSelectedReleaseKeys([]);
+  }, []);
+
+  const handleOpenMultiReleaseModal = useCallback(() => {
+    if (selectedReleaseKeys.length === 0) return;
+    const keySet = new Set(selectedReleaseKeys);
+    const targetSlots = zoneSlots.filter(
+      (s) => s.status === 'occupied' && keySet.has(s.slotKey)
+    );
+    if (targetSlots.length === 0) return;
+    setReleaseError(null);
+    setPendingReleaseSlots(targetSlots);
+  }, [selectedReleaseKeys, zoneSlots]);
 
   async function handleConfirmAllocation() {
     if (!currentZone || !isEditable) return;
@@ -366,9 +432,12 @@ export function VolunteerWorkspaceClient({
   }
 
   async function handleConfirmRelease(reason: ReleaseReason) {
-    if (!currentZone || !pendingReleaseSlot) return;
+    if (!currentZone || pendingReleaseSlots.length === 0) return;
     setReleaseSubmitting(true);
     setReleaseError(null);
+
+    const releaseKeys = pendingReleaseSlots.map((s) => s.slotKey);
+    const releaseKeySet = new Set(releaseKeys);
 
     try {
       const res = await fetch('/api/releases', {
@@ -376,33 +445,33 @@ export function VolunteerWorkspaceClient({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           zoneId: currentZone.id,
-          slotKey: pendingReleaseSlot.slotKey,
+          slotKeys: releaseKeys,
           reason,
         }),
       });
       const data = await res.json();
 
       if (res.status === 401) {
-        setPendingReleaseSlot(null);
+        setPendingReleaseSlots([]);
         await refreshWorkspace();
         return;
       }
 
       if (!res.ok) {
-        setReleaseError(data.error ?? 'Failed to release bed.');
+        setReleaseError(data.error ?? 'Failed to release bed(s).');
         setReleaseSubmitting(false);
         return;
       }
 
-      const releasedKey = pendingReleaseSlot.slotKey;
       const targetZoneId = currentZone.id;
+      const releasedLabels = pendingReleaseSlots.map((s) => s.label);
 
       setSnapshot((prev) => ({
         ...prev,
         slotsByZone: {
           ...prev.slotsByZone,
           [targetZoneId]: (prev.slotsByZone[targetZoneId] ?? []).map((s) =>
-            s.slotKey === releasedKey
+            releaseKeySet.has(s.slotKey)
               ? {
                   ...s,
                   status: 'available',
@@ -417,12 +486,20 @@ export function VolunteerWorkspaceClient({
         },
       }));
 
-      setPendingReleaseSlot(null);
+      setPendingReleaseSlots([]);
+      setSelectedReleaseKeys([]);
+      setMultiReleaseMode(false);
       setSearchQuery('');
       setFilterMode('all');
+
+      showToast(
+        'Beds Marked Unoccupied',
+        `${releasedLabels.length} bed(s) (${releasedLabels.join(', ')}) released in ${currentZone.name}.`,
+        true
+      );
       void refreshWorkspace();
     } catch {
-      setReleaseError('Network error while releasing bed.');
+      setReleaseError('Network error while releasing bed(s).');
     } finally {
       setReleaseSubmitting(false);
     }
@@ -596,8 +673,14 @@ export function VolunteerWorkspaceClient({
                   filterMode={filterMode}
                   searchQuery={searchQuery}
                   selectedSlotKeys={selectedSlotKeys}
+                  multiReleaseMode={multiReleaseMode}
+                  selectedReleaseKeys={selectedReleaseKeys}
                   onFilterChange={setFilterMode}
                   onSlotClick={handleSlotClick}
+                  onToggleMultiReleaseMode={handleToggleMultiReleaseMode}
+                  onSelectAllOccupied={handleSelectAllOccupied}
+                  onClearReleaseSelection={handleClearReleaseSelection}
+                  onOpenMultiReleaseModal={handleOpenMultiReleaseModal}
                 />
 
                 <AllocationActionPanel
@@ -734,10 +817,10 @@ export function VolunteerWorkspaceClient({
 
       <ReleaseBedModal
         zoneName={currentZone.name}
-        slot={pendingReleaseSlot}
+        slots={pendingReleaseSlots}
         loading={releaseSubmitting}
         errorMsg={releaseError}
-        onCancel={() => setPendingReleaseSlot(null)}
+        onCancel={() => setPendingReleaseSlots([])}
         onConfirm={handleConfirmRelease}
       />
     </>

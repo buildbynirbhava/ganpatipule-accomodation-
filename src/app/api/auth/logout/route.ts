@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { getPublicSupabaseEnv } from '@/lib/supabase/config';
+import {
+  ADMIN_SESSION_COOKIE,
+  buildAdminExpiryCookieOptions,
+} from '@/lib/auth/adminSessionCookie';
 import { handleApiError } from '@/lib/utils/apiResponse';
 
 export async function POST() {
@@ -33,6 +37,11 @@ export async function POST() {
     for (const c of pendingCookies) {
       response.cookies.set(c.name, c.value, c.options);
     }
+    response.cookies.set(
+      ADMIN_SESSION_COOKIE,
+      '',
+      buildAdminExpiryCookieOptions(0)
+    );
     return response;
   } catch (err) {
     return handleApiError(err);

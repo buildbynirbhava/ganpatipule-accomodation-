@@ -14,7 +14,18 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await releaseBedServer(parsed.data);
+    const slotKeys =
+      parsed.data.slotKeys && parsed.data.slotKeys.length > 0
+        ? parsed.data.slotKeys
+        : parsed.data.slotKey
+          ? [parsed.data.slotKey]
+          : [];
+
+    const result = await releaseBedServer({
+      zoneId: parsed.data.zoneId,
+      slotKeys,
+      reason: parsed.data.reason,
+    });
     return NextResponse.json({ ok: true, release: result });
   } catch (err) {
     return handleApiError(err);

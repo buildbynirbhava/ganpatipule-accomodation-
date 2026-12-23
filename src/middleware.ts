@@ -1,6 +1,11 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getPublicSupabaseEnv } from '@/lib/supabase/config';
+import {
+  ADMIN_SESSION_COOKIE,
+  parseAdminSessionExpiryMs,
+  withAdminCookieMaxAge,
+} from '@/lib/auth/adminSessionCookie';
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -29,7 +34,7 @@ export async function middleware(request: NextRequest) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
         response = NextResponse.next({ request });
         cookiesToSet.forEach(({ name, value, options }) =>
-          response.cookies.set(name, value, options)
+          response.cookies.set(name, value, withAdminCookieMaxAge(options))
         );
       },
     },
@@ -39,15 +44,25 @@ export async function middleware(request: NextRequest) {
     pathname === '/admin' || pathname.startsWith('/admin/dashboard');
 
   if (isProtectedAdminRoute) {
+    const expiryRaw = request.cookies.get(ADMIN_SESSION_COOKIE)?.value;
+    const expiryMs = parseAdminSessionExpiryMs(expiryRaw);
+    const sessionExpiredBy5DayRule =
+      expiryRaw !== undefined && (expiryMs === null || Date.now() > expiryMs);
+
     const {
       data: { user },
-    } = await supabase.auth.getUser();
+    } = sessionExpiredBy5DayRule
+      ? { data: { user: null } }
+      : await supabase.auth.getUser();
 
     if (!user) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = '/admin/login';
       loginUrl.searchParams.set('next', pathname);
       const redirectRes = NextResponse.redirect(loginUrl);
+      if (sessionExpiredBy5DayRule) {
+        redirectRes.cookies.delete(ADMIN_SESSION_COOKIE);
+      }
       redirectRes.headers.set(
         'Cache-Control',
         'no-store, no-cache, must-revalidate, private'

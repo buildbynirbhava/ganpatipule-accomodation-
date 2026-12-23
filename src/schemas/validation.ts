@@ -55,11 +55,17 @@ export const allocateBedsSchema = z.object({
   category: groupCategorySchema.optional().default('Standard Group'),
 });
 
-export const releaseBedSchema = z.object({
-  zoneId: z.string().trim().min(1, 'Zone ID is required.'),
-  slotKey: z.string().trim().min(1, 'Bed slot key is required.'),
-  reason: releaseReasonSchema,
-});
+export const releaseBedSchema = z
+  .object({
+    zoneId: z.string().trim().min(1, 'Zone ID is required.'),
+    slotKey: z.string().trim().min(1).optional(),
+    slotKeys: z.array(z.string().trim().min(1)).min(1).max(500).optional(),
+    reason: releaseReasonSchema,
+  })
+  .refine((d) => Boolean(d.slotKey) || Boolean(d.slotKeys && d.slotKeys.length > 0), {
+    message: 'Select at least one occupied bed to release.',
+    path: ['slotKeys'],
+  });
 
 export const upsertZoneSchema = z
   .object({
